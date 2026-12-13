@@ -48,7 +48,7 @@ def test_queue_moves_only_current_and_completion_persists_remaining(tmp_path):
         assert task['queue']['remaining_ids'] == ids[1:]
         assert [library.catalog.photo(i)['edited'] for i in ids] == [1, 0, 0]
         opened(library)
-        final_file(output / 'done.jpg')
+        final_file(output / (library.catalog.photo(ids[0])['stem'] + '.jpg'))
         stable = {}
         edit_tasks.collect_edit_task(library, stable)
         result = edit_tasks.collect_edit_task(library, stable)
@@ -65,6 +65,95 @@ def test_queue_moves_only_current_and_completion_persists_remaining(tmp_path):
         assert not library.catalog.photo(ids[1])['primary_export_id']
     finally:
         library.close()
+
+
+def test_previous_export_does_not_finish_next_photo_even_after_restart(tmp_path):
+    lib, ids, output = library_with_photos(tmp_path, 2)
+    try:
+        a, b = [lib.catalog.photo(i)['stem'] for i in ids]
+        start_queue(lib, ids, output)
+        opened(lib)
+        stable = {}
+        final_file(output / f'{a}.jpg')
+        edit_tasks.collect_edit_task(lib, stable)
+        assert edit_tasks.collect_edit_task(lib, stable)['state'] == 'completed'
+        edit_tasks.current_edit_task(lib)
+        opened(lib)
+        root = lib.root
+        lib.close()
+        lib = Library(root)
+        stable.clear()
+        late = output / f'{a.upper()}_V2.jpg'
+        final_file(late, 'blue')
+        edit_tasks.collect_edit_task(lib, stable)
+        result = edit_tasks.collect_edit_task(lib, stable)
+        assert result['state'] == 'watching'
+        assert late.name in result['error']
+        assert not lib.catalog.photo(ids[1])['primary_export_id']
+        assert late.is_file()
+        final_file(output / f'{b}_v1.jpg', 'green')
+        edit_tasks.collect_edit_task(lib, stable)
+        result = edit_tasks.collect_edit_task(lib, stable)
+        assert result['state'] == 'completed' and result['photo_id'] == ids[1]
+        assert Path(result['collected_path']).stem == f'{b}_v1'
+    finally:
+        lib.close()
+
+
+@pytest.mark.parametrize('duplicate', [True, False])
+def test_ambiguous_name_requires_confirmation_and_can_be_ignored(tmp_path, duplicate):
+    lib, ids, output = library_with_photos(tmp_path, 2)
+    try:
+        first = lib.catalog.photo(ids[0])['stem']
+        if duplicate:
+            with lib.catalog.connect() as db:
+                db.execute('UPDATE photos SET stem=? WHERE id=?', (first, ids[1]))
+        task = start_queue(lib, ids, output)
+        opened(lib)
+        stable = {}
+        path = output / ((first if duplicate else 'renamed') + '.jpg')
+        final_file(path)
+        edit_tasks.collect_edit_task(lib, stable)
+        assert edit_tasks.collect_edit_task(lib, stable)['state'] == 'needs_confirmation'
+        with pytest.raises(ValueError, match='选择成片'):
+            edit_tasks.prepare_retry(lib)
+        with pytest.raises(ValueError):
+            edit_tasks.ignore_edit_candidates(lib, 'stale')
+        edit_tasks.ignore_edit_candidates(lib, task['id'])
+        assert edit_tasks.collect_edit_task(lib, stable)['state'] == 'watching'
+        assert path.is_file() and not lib.catalog.photo(ids[0])['primary_export_id']
+        final_file(path, 'green')
+        edit_tasks.collect_edit_task(lib, stable)
+        assert edit_tasks.collect_edit_task(lib, stable)['state'] == 'needs_confirmation'
+        final_file(path, 'blue')
+        with pytest.raises(ValueError, match='变化'):
+            edit_tasks.confirm_edit_candidate(lib, path)
+        edit_tasks.collect_edit_task(lib, stable)
+        assert edit_tasks.collect_edit_task(lib, stable)['state'] == 'needs_confirmation'
+        assert edit_tasks.confirm_edit_candidate(lib, path)['photo_id'] == ids[0]
+    finally:
+        lib.close()
+
+
+def test_matching_is_not_prefix_based_and_ignores_foreign_work(tmp_path):
+    lib, ids, output = library_with_photos(tmp_path, 2)
+    try:
+        with lib.catalog.connect() as db:
+            for ident, name in zip(ids, ('p1', 'p10')):
+                db.execute('UPDATE photos SET stem=? WHERE id=?', (name, ident))
+        start_queue(lib, ids, output)
+        opened(lib)
+        stable = {}
+        final_file(output / 'p10.jpg')
+        (output / 'p10.psd').write_bytes(b'foreign')
+        edit_tasks.collect_edit_task(lib, stable)
+        assert edit_tasks.collect_edit_task(lib, stable)['state'] == 'watching'
+        assert not any(a['kind'] == 'work' for a in lib.catalog.assets(ids[0]))
+        final_file(output / 'p1_v2.jpg')
+        edit_tasks.collect_edit_task(lib, stable)
+        assert edit_tasks.collect_edit_task(lib, stable)['state'] == 'completed'
+    finally:
+        lib.close()
 
 
 def test_manual_confirmation_advances_queue_and_stop_keeps_unstarted_unedited(tmp_path):
@@ -122,11 +211,11 @@ def test_unavailable_directory_pauses_next_without_skipping_photo(tmp_path):
     try:
         start_queue(library, ids, output)
         opened(library)
-        final_file(output / 'done.jpg')
+        final_file(output / (library.catalog.photo(ids[0])['stem'] + '.jpg'))
         stable = {}
         edit_tasks.collect_edit_task(library, stable)
         edit_tasks.collect_edit_task(library, stable)
-        (output / 'done.jpg').unlink()
+        (output / (library.catalog.photo(ids[0])['stem'] + '.jpg')).unlink()
         output.rmdir()
         task = edit_tasks.current_edit_task(library)
         assert task['photo_id'] == ids[1]
@@ -174,7 +263,7 @@ def test_completed_photo_is_not_recollected_across_crash_before_next_activation(
     library, ids, output = library_with_photos(tmp_path)
     start_queue(library, ids, output)
     opened(library)
-    final_file(output / 'previous.jpg')
+    final_file(output / (library.catalog.photo(ids[0])['stem'] + '.jpg'))
     stable = {}
     edit_tasks.collect_edit_task(library, stable)
     assert edit_tasks.collect_edit_task(library, stable)['state'] == 'completed'
@@ -200,7 +289,7 @@ def test_failed_collection_does_not_advance_queue(tmp_path, monkeypatch):
     try:
         start_queue(library, ids, output)
         opened(library)
-        final_file(output / 'failed.jpg')
+        final_file(output / (library.catalog.photo(ids[0])['stem'] + '.jpg'))
         def fail_copy(*args, **kwargs):
             raise OSError('target disk unavailable')
         monkeypatch.setattr(library, 'link_export', fail_copy)
@@ -230,7 +319,7 @@ def test_changing_active_directory_ignores_existing_files_and_preserves_queue(tm
         for _ in range(3):
             assert edit_tasks.collect_edit_task(library, stable)['state'] == 'watching'
         assert edit_tasks.current_edit_task(library)['export_dir'] == str(new_output)
-        final_file(new_output / 'new.jpg')
+        final_file(new_output / (library.catalog.photo(ids[0])['stem'] + '.jpg'))
         edit_tasks.collect_edit_task(library, stable)
         edit_tasks.collect_edit_task(library, stable)
         assert edit_tasks.current_edit_task(library)['export_dir'] == str(new_output)
@@ -262,7 +351,7 @@ def test_bridge_queue_failure_waits_for_explicit_retry_then_opens_each_photo_onc
         retry = edit_workflow_bridge.continue_task(bridge, opener=opener)
         assert retry['task']['state'] == 'watching'
         assert retry['task']['open_state'] == 'opened'
-        final_file(output / 'first.jpg')
+        final_file(output / (library.catalog.photo(ids[0])['stem'] + '.jpg'))
         stable = {}
         edit_tasks.collect_edit_task(library, stable)
         result = edit_tasks.collect_edit_task(library, stable)
@@ -272,7 +361,7 @@ def test_bridge_queue_failure_waits_for_explicit_retry_then_opens_each_photo_onc
             result = edit_tasks.collect_edit_task(library, stable)
             edit_workflow_bridge.advance_result(bridge, library, result, opener=opener)
         assert opened_ids == [ids[0], ids[0], ids[1]]
-        final_file(output / 'second.jpg', 'green')
+        final_file(output / (library.catalog.photo(ids[1])['stem'] + '.jpg'), 'green')
         edit_tasks.collect_edit_task(library, stable)
         result = edit_tasks.collect_edit_task(library, stable)
         assert edit_workflow_bridge.advance_result(bridge, library, result, opener=opener)['state'] == 'completed'
@@ -307,14 +396,14 @@ def test_queue_opens_saved_work_when_reediting_and_preserves_old_final(tmp_path)
         old_export = library.catalog.photo(ids[1])['primary_export_id']
         edit_workflow_bridge.start_queue(bridge, ids, {}, opener=opener)
         assert opened[-1].suffix == '.jpg'
-        final_file(output / 'first.jpg')
+        final_file(output / (library.catalog.photo(ids[0])['stem'] + '.jpg'))
         stable = {}
         edit_tasks.collect_edit_task(library, stable)
         result = edit_tasks.collect_edit_task(library, stable)
         task = edit_workflow_bridge.advance_result(bridge, library, result, opener=opener)
         assert task['photo_id'] == ids[1] and task['open_state'] == 'opened'
         assert opened[-1].suffix == '.psd' and opened[-1].is_relative_to(library.root)
-        final_file(output / 'next.jpg', 'blue')
+        final_file(output / (library.catalog.photo(ids[1])['stem'] + '.jpg'), 'blue')
         edit_tasks.collect_edit_task(library, stable)
         assert edit_tasks.collect_edit_task(library, stable)['state'] == 'completed'
         photo = library.catalog.photo(ids[1])

@@ -1,8 +1,7 @@
-import { state, assets, el, button, error, toast } from "../store.js";
-import { api } from "../api.js";
-import { modal, field, confirmAction } from "../core/modal.js";
+import { el, button } from "../store.js";
+import { modal } from "../core/modal.js";
 
-export function resultDialog(snapshot, kind = "") {
+export function resultDialog(snapshot, kind = "", retry = null) {
   const scanCancelled = kind === "scan" && snapshot.status === "cancelled";
   const m = modal(
     scanCancelled
@@ -16,11 +15,16 @@ export function resultDialog(snapshot, kind = "") {
             : "部分文件需要处理",
   );
   const result = snapshot.result || {};
+  const format = {both:"JPEG 和 RAW",jpeg:"JPEG",raw:"RAW"}[retry?.format];
   m.content.append(
     el(
       "p",
       "",
-      scanCancelled
+      retry
+        ? `还有 ${retry.count} 张失败或尚未处理。重试时将导入「${retry.activity}」（${format}），已入库的照片会保留。`
+        : kind === "import_selected" && result.source_outcomes
+        ? "已复制的照片保留在活动中。未完成人物分类的照片可在照片库中重新识别。"
+        : scanCancelled
         ? "已停止读取，保留此前的选片结果。"
         : kind === "scan"
           ? result.scan_id
@@ -47,10 +51,13 @@ export function resultDialog(snapshot, kind = "") {
           (e.message || JSON.stringify(e)),
       ),
     );
-  if (!list.children.length)
+  if (result.source_outcomes)
+    list.prepend(el("p", "", `新增 ${result.imported?.length || 0} 张，补充 ${result.updated?.length || 0} 张，跳过 ${result.skipped || 0} 张。`));
+  else if (!list.children.length)
     list.textContent = `完成 ${result.imported?.length ?? result.classified ?? snapshot.done ?? 0} 项。`;
   m.content.append(list);
   m.buttons.replaceChildren(
-    button("知道了", () => m.dialog.close(), "primary"),
+    button(retry ? "稍后处理" : "知道了", () => m.dialog.close(), retry ? "outline" : "primary"),
   );
+  if (retry) m.submit(`重试 ${retry.count} 张`, retry.run);
 }

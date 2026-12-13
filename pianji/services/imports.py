@@ -24,7 +24,10 @@ def import_groups(
         unclassified = next(
             p for p in library.catalog.people(act["id"]) if p["role"] == "unclassified"
         )
+        groups = list(groups)
+        outcomes = {g.id: "pending" for g in groups}
         report = {
+            "source_outcomes": outcomes,
             "imported": [],
             "updated": [],
             "skipped": 0,
@@ -51,6 +54,7 @@ def import_groups(
                     )
                 ]
                 if not any(a.kind in ("jpeg", "raw") for a in files):
+                    outcomes[g.id] = "unavailable"
                     report["skipped"] += 1
                     continue
                 ident = uid()
@@ -84,8 +88,10 @@ def import_groups(
                 existing = library._matching_photo(act["id"], companions)
                 if existing:
                     if library._supplement(existing, assets):
+                        outcomes[g.id] = "updated"
                         report["updated"].append(existing["id"])
                     else:
+                        outcomes[g.id] = "existing"
                         report["skipped"] += 1
                     from ..source_reviews import identity
                     if review_state and review_state.get('keys', {}).get(g.id) == identity(companions):
@@ -96,6 +102,7 @@ def import_groups(
                     "SELECT id FROM photos WHERE activity_id=? AND signature=?",
                     (act["id"], sig),
                 ):
+                    outcomes[g.id] = "existing"
                     report["skipped"] += 1
                     continue
                 destinations = library._destinations(
@@ -127,13 +134,16 @@ def import_groups(
                 ]
                 sql += library._import_member_sql(act["id"], ident, assets)
                 library.journal.execute("import", changes, sql, {"photo_id": ident})
+                outcomes[g.id] = "imported"
                 report["imported"].append(ident)
                 from ..source_reviews import identity
                 if review_state and review_state.get('keys', {}).get(g.id) == identity(companions):
                     review_verified.append(g.id)
                 review_mapping[g.id] = ident
             except Exception as e:
-                report["errors"].append({"name": g.stem, "message": str(e)})
+                if outcomes[g.id] == "pending":
+                    outcomes[g.id] = "failed"
+                report["errors"].append({"source_id": g.id, "name": g.stem, "message": str(e)})
             finally:
                 progress(n + 1, len(groups), "复制并校验照片")
         from ..catalog_review import import_metadata

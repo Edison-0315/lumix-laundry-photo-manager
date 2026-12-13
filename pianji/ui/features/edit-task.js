@@ -49,9 +49,10 @@ export function createEditTaskController({ refresh, render, closeCompare = () =>
     const choosing = task.state === 'needs_confirmation';
     const failed = task.state === 'error';
     const exportDetail = choosing
-      ? '发现多张成片，请选择要收取的一张。'
+      ? task.candidates?.length > 1 ? '发现多张成片，请选择要收取的一张。' : '文件名无法唯一对应当前原片，请核对成片。'
       : failed
         ? '收取暂未完成，请检查导出目录后继续修图。'
+        : task.queue?.total > 1 ? '请使用原片名导出，改名或重名的成片需要确认。'
         : '导出 JPEG、PNG 或 WebP 到指定目录，应用会自动收取。';
     const guide = el('ol', 'edit-task-guide');
     const opened=!task.open_state||task.open_state==='opened';
@@ -78,7 +79,8 @@ export function createEditTaskController({ refresh, render, closeCompare = () =>
     const queueAdvanced=Boolean(queue&&queue.id===lastQueueId&&lastQueuePhoto&&task.photo_id!==lastQueuePhoto);
     lastQueueId=queue?.id;lastQueuePhoto=task.photo_id;
     const currentStatus=task.state==='needs_confirmation'?'待确认成片':task.state==='error'?'需要处理':task.open_state==='opening'?'等待打开':task.open_state==='pending'?'准备打开':'正在修图';
-    const progress=isBatch?`已完成 ${done.length} / ${total} · 待修 ${waiting.length} 张`:currentStatus;
+    const attention=task.state==='needs_confirmation'?'待确认成片 · ':task.error?'请查看提示 · ':'';
+    const progress=isBatch?`${attention}已完成 ${done.length} / ${total} · 待修 ${waiting.length} 张`:currentStatus;
     const currentName=photo?.stem||'当前照片';
     const summary=button('',()=>setExpanded(!expanded),'edit-task-summary');
     summary.setAttribute('aria-controls','edit-task-detail');
@@ -237,18 +239,25 @@ export function createEditTaskController({ refresh, render, closeCompare = () =>
     const task = state.editTask;
     if (!task || task.state !== 'needs_confirmation') return;
     const m = modal('选择本次成片');
-    m.content.append(el('p', '', '有多张导出图片，请明确选择与本次原片关联的一张。外部文件都会保留。'));
+    const stem = state.photos.find(p=>p.id===task.photo_id)?.stem || '当前原片';
+    m.content.append(el('p', '', `请选择属于「${stem}」的成片。收取后将继续修图流程，导出目录里的文件都会保留。`));
     for (const path of task.candidates) {
       const b = button('收取 ' + path.split(/[\\/]/).pop(), async () => {
         b.disabled = true;
         try {
           if (state.editTask?.id !== task.id) throw new Error('修图任务已变化，请重新选择成片');
-          await api('confirm_edit_candidate', path);
+          await api('confirm_edit_candidate', path, task.id);
           m.dialog.close(); await poll();
         } catch (e) { m.err.textContent = e.message; }
         finally { b.disabled = false; }
       }, 'outline wide edit-candidate');
       b.dataset.editCandidate = path; b.title = path; m.content.append(b);
+    }
+    if (window.pywebview?.api?.ignore_edit_candidates) {
+      m.submit('都不收取，继续等待', async () => {
+        await api('ignore_edit_candidates', task.id);
+        await poll();
+      }).className = 'outline';
     }
   }
   async function initialise() { if (supported()) await poll(); }

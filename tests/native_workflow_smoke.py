@@ -262,15 +262,51 @@ def main():
             result["editBar"]["collapsedAgain"] = evaluate("nativeWorkflow.box(document.querySelector('#edit-task-status'))")
             assert result["editBar"]["collapsedAgain"]["height"] <= 62
             for index, ident in enumerate(ids):
-                exported = output / f"finished-{index}.jpg"
+                exported = output / (bridge._lib.catalog.photo(ident)["stem"] + ".jpg")
                 Image.new("RGB", (480, 320), (44, index * 90, 120)).save(exported)
                 if index == 0:
                     wait(f"workflowState.editTask?.photo_id==={json.dumps(ids[1])} && workflowState.editTask.open_state==='opened'")
                     assert len(opened) == 2 and opened[1]["photo_id"] == ids[1]
+                    late = output / (exported.stem + "_v2.jpg")
+                    Image.new("RGB", (480, 320), "blue").save(late)
+                    wait("workflowState.editTask?.error?.includes('_v2.jpg')")
+                    assert not bridge._lib.catalog.photo(ids[1])['primary_export_id']
+                    assert late.is_file()
+                    result["lateExportBlocked"] = True
                 else:
                     wait("workflowState.editTask===null")
                 assert bridge._lib.catalog.photo(ident)["primary_export_id"], "JPEG did not reach the photo's final versions"
             result["inspectorQueueCompleted"] = ids
+            # Inject a read failure without changing any source files. All other
+            # steps run through the real UI, task dispatcher and library.
+            from pianji.services import imports
+            evaluate("nativeWorkflow.click('[data-view=sd]')")
+            wait("workflowState.view==='sd' && document.querySelectorAll('.photo').length>=2")
+            picked = evaluate("Array.from(document.querySelectorAll('.photo')).slice(0,2).map(n=>{n.click();return n.dataset.id})")
+            evaluate("nativeWorkflow.click('#import')")
+            wait("document.querySelector('#modal[open] select')")
+            evaluate("Array.from(document.querySelectorAll('#modal button')).find(b=>b.textContent.trim()==='新建活动').click()")
+            wait("document.querySelector('#modal input')")
+            evaluate("document.querySelector('#modal input').value='重试验证';nativeWorkflow.click('#modal button.primary')")
+            wait("document.querySelector('#modal select')?.value==='重试验证'")
+            failed_path = Path(bridge._scans[evaluate("workflowState.scanId")][picked[1]].files[0].path)
+            real_digest = imports.digest
+            def interrupt_once(path):
+                if Path(path) == failed_path:
+                    raise OSError("synthetic card read failure")
+                return real_digest(path)
+            try:
+                imports.digest = interrupt_once
+                evaluate("nativeWorkflow.click('#modal button.primary')")
+                wait("!workflowState.busy && document.querySelector('#modal[open] button.primary')?.textContent.includes('重试 1 张')")
+                assert evaluate("Array.from(workflowState.selected.sd)") == picked[1:]
+            finally:
+                imports.digest = real_digest
+            evaluate("nativeWorkflow.click('#modal button.primary')")
+            wait("!workflowState.busy && workflowState.selected.sd.size===0 && !document.querySelector('#modal').open")
+            activity = evaluate("workflowState.activities.find(a=>a.name==='重试验证').id")
+            assert len(bridge._lib.catalog.photos(activity)) == 2
+            result["retryImport"] = {"submitted": 2, "retried": 1, "finalCount": 2}
             assert {file.name: file.read_bytes() for file in source.iterdir()} == source_before, "Synthetic source was modified"
             result["browserErrors"] = evaluate("nativeWorkflow.errors")
             assert not result["browserErrors"], result["browserErrors"]

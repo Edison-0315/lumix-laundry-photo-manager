@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
 import stat as stat_module
 import time
 
@@ -324,7 +325,9 @@ def record_open_failed(library, task_id, message):
 def prepare_retry(library):
     with library.lock:
         library._ready()
-        current_edit_task(library)
+        current = current_edit_task(library)
+        if current and current["state"] == "needs_confirmation":
+            raise ValueError("请先选择成片，或在选择窗口中点“都不收取，继续等待”")
         with library.catalog.connect() as db:
             db.execute("UPDATE edit_task SET open_state='pending',state='watching',error=NULL WHERE singleton=1")
         return current_edit_task(library)
@@ -409,6 +412,32 @@ def _complete_task(library, task, path):
     }
 
 
+def _queue_names(library):
+    """Index queue members only when there is new, stable output to inspect."""
+    queue = _queue_row(library)
+    if not queue:
+        return {}
+    ids = _decode(queue["completed_ids"], []) + _decode(queue["remaining_ids"], [])
+    names = {}
+    for start in range(0, len(ids), 500):
+        chunk = ids[start:start + 500]
+        marks = ",".join("?" for _ in chunk)
+        for row in library.catalog.rows(f"SELECT id,stem FROM photos WHERE id IN ({marks})", chunk):
+            names.setdefault(row["stem"].casefold(), set()).add(row["id"])
+    return names
+
+
+def _matching_owners(names, path):
+    stem = path.stem.casefold()
+    base = re.sub(r"_v[0-9]+$", "", stem)
+    return names.get(stem, set()) | names.get(base, set())
+
+
+def _receipt(path):
+    info = path.stat()
+    return {"path": str(path), "size": info.st_size, "mtime_ns": info.st_mtime_ns}
+
+
 def collect_edit_task(library, stable_sizes):
     """Collect stable external work files and final candidates for one task."""
     with library.lock:
@@ -430,65 +459,98 @@ def collect_edit_task(library, stable_sizes):
             seen = _decode(task["seen_files"], [])
             work_files = []
             finals = []
+            names = None
+            conflict = None
+            ambiguous = False
+            batch = (current.get("queue") or {}).get("total", 0) > 1
             unstable_final = False
             for path, stable in _stable_files(task, stable_sizes):
                 canonical = str(path)
-                stat = path.stat()
-                receipt = {'path': canonical, 'size': stat.st_size, 'mtime_ns': stat.st_mtime_ns}
+                receipt = _receipt(path)
                 if canonical in seen or receipt in seen:
                     continue
                 suffix = path.suffix.lower()
                 if not stable:
                     unstable_final = unstable_final or suffix in FINAL_SUFFIXES | WORK_SUFFIXES
                     continue
+                if suffix not in WORK_SUFFIXES | FINAL_SUFFIXES:
+                    continue
+                if batch and names is None:
+                    names = _queue_names(library)
+                owners = _matching_owners(names, path) if batch else {task["photo_id"]}
+                if owners and task["photo_id"] not in owners:
+                    conflict = f"{path.name} 对应队列中的其他照片，已留在导出目录。请导出当前照片。"
+                    continue
                 if suffix in WORK_SUFFIXES:
+                    if len(owners) != 1:
+                        conflict = f"{path.name} 无法确定工程归属，已保留在导出目录。"
+                        continue
                     work_files.append((path, receipt))
                 elif suffix in FINAL_SUFFIXES:
                     _verify_final(path)
-                    finals.append(path)
+                    ambiguous |= len(owners) != 1
+                    finals.append((path, receipt))
             for path, receipt in work_files:
                 library.collect_work_file(task["photo_id"], path)
                 seen.append(receipt)
                 after = path.stat()
                 if (after.st_size, after.st_mtime_ns) != (receipt['size'], receipt['mtime_ns']):
                     unstable_final = True
-            if len(finals) > 1:
+            if not unstable_final and (len(finals) > 1 or ambiguous):
                 return _update_task(
                     library,
                     state="needs_confirmation",
-                    seen_files=seen,
-                    candidates=[str(path) for path in finals],
-                    error=None,
+                    seen_files=seen + [receipt for _, receipt in finals],
+                    candidates=[str(path) for path, _ in finals],
+                    error="文件名无法唯一对应当前原片，请核对成片。" if ambiguous else conflict,
                 )
             if len(finals) == 1 and not unstable_final:
-                return _complete_task(library, task, finals[0])
+                path, receipt = finals[0]
+                if receipt == _receipt(path):
+                    return _complete_task(library, task, path)
             return _update_task(
                 library,
                 state="watching",
                 seen_files=seen,
                 candidates=[],
-                error=None,
+                error=conflict,
             )
         except Exception as error:
             return _set_error(library, str(error))
 
 
-def confirm_edit_candidate(library, path):
+def ignore_edit_candidates(library, task_id):
+    """Keep the displayed revisions outside the library and resume watching."""
+    with library.lock:
+        library._ready()
+        task = _task_row(library)
+        if not task or task["id"] != task_id or task["state"] != "needs_confirmation":
+            raise ValueError("修图任务已变化，请重新核对成片")
+        return _update_task(library, state="watching", candidates=[], error=None)
+
+
+def confirm_edit_candidate(library, path, task_id=None):
     with library.lock:
         library._ready()
         task = _task_row(library)
         if not task:
             raise ValueError("当前没有待确认的修图任务")
-        if task["state"] != "needs_confirmation":
-            raise ValueError("当前任务没有待确认的多个成片")
+        if task["state"] != "needs_confirmation" or (task_id and task["id"] != task_id):
+            raise ValueError("当前任务没有待确认的成片")
         selected = _inside(task["export_dir"], path)
         candidates = _decode(task["candidates"], [])
         if str(selected) not in candidates:
             raise ValueError("请选择当前任务显示的成片候选")
+        seen = _decode(task["seen_files"], [])
+        # Prior revisions at the same path may already have been ignored.
+        receipts = {r["path"]: r for r in seen if isinstance(r, dict) and r.get("path") in candidates}
         try:
+            if str(selected) in receipts and _receipt(selected) != receipts[str(selected)]:
+                raise ValueError("候选文件已变化，请等待重新检查后再确认")
             return _complete_task(library, task, selected)
         except Exception as error:
-            _set_error(library, str(error))
+            _update_task(library, state="error", error=str(error), candidates=[],
+                         seen_files=[r for r in seen if r not in receipts.values()])
             raise
 
 

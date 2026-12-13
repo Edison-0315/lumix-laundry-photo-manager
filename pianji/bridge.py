@@ -125,7 +125,7 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge):
                     0,
                     {
                         "watching": "等待 Photoshop 导出成片",
-                        "needs_confirmation": "有多个成片候选，等待选择",
+                        "needs_confirmation": "等待确认成片归属",
                         "error": result.get("error") or "等待导出文件可用",
                     }.get(result.get("state"), "等待导出文件可用"),
                 )
@@ -610,11 +610,15 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge):
         return edit_tasks.finish_edit_task(self._library())
 
     @api
-    def confirm_edit_candidate(self, path):
+    def ignore_edit_candidates(self, task_id):
+        return edit_tasks.ignore_edit_candidates(self._library(), task_id)
+
+    @api
+    def confirm_edit_candidate(self, path, task_id=None):
         self._stop_edit_task_polling()
         lib = self._library()
         try:
-            result = edit_tasks.confirm_edit_candidate(lib, path)
+            result = edit_tasks.confirm_edit_candidate(lib, path, task_id)
             from . import edit_workflow_bridge
             return edit_workflow_bridge.advance_result(self, lib, result, opener=open_in_photoshop)
         finally:

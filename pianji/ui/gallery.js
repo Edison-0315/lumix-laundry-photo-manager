@@ -34,7 +34,8 @@ export function syncSelection(){
   $('footer').classList.toggle('has-selection',set.size+folderCount>0);
   const count=libraryFolderMode()?`已选 ${folderCount} 个文件夹`:`已选 ${set.size} 张`+(state.view==='sd'&&folderCount?` · ${folderCount} 个文件夹`:'');if($('#selection-count').textContent!==count)$('#selection-count').textContent=count;
   const rows=libraryFolderMode()?[]:visible();$('#select-all').textContent=rows.length&&rows.every(p=>set.has(p.id))?'取消全选':'全选';
-  $('#import').disabled=!rows.some(p=>set.has(p.id))||state.busy;$('#import').title=`导入当前可见的 ${rows.filter(p=>set.has(p.id)).length} 张已选照片`;
+  $('#import').disabled=state.view!=='sd'||!set.size||state.busy;
+  $('#import').title=`导入全部勾选的 ${set.size} 张照片，可在弹窗调整范围`;
   if(libraryFolderMode()){const folders=libraryFolders(),chosen=choices(folderScope());$('#select-all').textContent=folders.length&&folders.every(p=>chosen.has(p.key))?'取消全选':'全选'}
   else if(state.view==='sd'&&childFolders().length){const folders=childFolders();$('#select-all').textContent=folders.every(key=>choices(folderScope()).has(key))&&rows.every(p=>set.has(p.id))?'取消全选':'全选'}
   const picked=rows.filter(p=>set.has(p.id)),exportView=state.view==='library'&&state.stage==='exports';

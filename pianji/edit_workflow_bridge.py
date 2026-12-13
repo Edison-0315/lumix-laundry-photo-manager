@@ -76,7 +76,11 @@ def continue_task(bridge, *, opener=None):
     if not edit_tasks.current_edit_task(library):
         raise ValueError("当前没有进行中的修图任务")
     bridge._stop_edit_task_polling()
-    edit_tasks.prepare_retry(library)
+    try:
+        edit_tasks.prepare_retry(library)
+    except Exception:
+        bridge._start_edit_task_polling()
+        raise
     opened = None
 
     def capture_open(*args, **kwargs):

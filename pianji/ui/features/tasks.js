@@ -11,6 +11,7 @@ export function createTaskController({ refresh, renderInspector, beforeSourceCha
     proposedSource = null;
   async function start(name, ...args) {
     if (state.busy) throw new Error("请等待当前任务完成");
+    const library = state.settings.library;
     state.busy = true;
     syncSelection();
     $("#inspector")
@@ -54,15 +55,22 @@ export function createTaskController({ refresh, renderInspector, beforeSourceCha
             state.current = null;
             clearChoices();
           }
-          if (name === "import_selected" && snap.result?.activity_id) {
+          const importing = name === "import_selected";
+          const sameSource = () => args[0] === state.scanId && library === state.settings.library;
+          if (importing && snap.result?.activity_id && sameSource()) {
             remember();
             state.activity = snap.result.activity_id;
             state.identityId = null;
-              state.libraryScope = 'activity';
+            state.libraryScope = 'activity';
             state.view = "library";
             state.person = "all";
             state.stage = "all";
-            state.selected.sd.clear();
+            const outcomes = snap.result.source_outcomes;
+            const complete = !outcomes && snap.status === "succeeded" && snap.result.skipped === 0;
+            for (const id of args[1]) {
+              if (complete || ["imported", "updated", "existing"].includes(outcomes?.[id]))
+                state.selected.sd.delete(id);
+            }
           }
           if (
             ["set_person", "set_edited"].includes(name) &&
@@ -76,7 +84,25 @@ export function createTaskController({ refresh, renderInspector, beforeSourceCha
           if (name !== "scan") invalidateLibraryPreviews();
           taskId = null;
           await refresh();
-          if (snap.status !== "succeeded") resultDialog(snap, name);
+          if (snap.status !== "succeeded") {
+            let retry;
+            if (importing && sameSource()) {
+              const [scan, ids, activity, format] = args;
+              const outcomes = snap.result?.source_outcomes;
+              const notStarted = snap.status === "cancelled" && !snap.result?.activity_id;
+              const remaining = ids.filter(id => notStarted || ["failed", "pending"].includes(outcomes?.[id]));
+              if (remaining.length) retry = {
+                count: remaining.length, activity, format,
+                run: () => {
+                  if (!sameSource()) throw new Error("来源或照片库已更换，请重新选择照片");
+                  if (snap.result?.activity_id && !state.activities.some(a => a.id === snap.result.activity_id && a.name === activity))
+                    throw new Error("活动已更改，请回到选片重新导入");
+                  return start(name, scan, remaining, activity, format);
+                },
+              };
+            }
+            resultDialog(snap, name, retry);
+          }
           else
             toast(
               name === "scan"

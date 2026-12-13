@@ -35,6 +35,8 @@ const server=http.createServer((req,res)=>{
   try{
     await page.goto(`http://127.0.0.1:${server.address().port}/index.html`);
     await page.getByRole('button',{name:'选择来源',exact:true}).click();
+    await page.getByRole('button',{name:'文件夹 DCIM/200',exact:true}).click();
+    await page.locator('.photo').first().click();
     await page.getByRole('button',{name:'文件夹 DCIM/100',exact:true}).click();
     await page.locator('.photo').first().waitFor();assert.equal(await page.locator('.photo').count(),1);assert.equal(await page.locator('.photo .name').first().textContent(),'a');
     console.log('folders ok');
@@ -45,8 +47,15 @@ const server=http.createServer((req,res)=>{
     await page.getByRole('button',{name:'导入所选',exact:true}).click();await page.getByRole('button',{name:'打开已有照片库',exact:true}).click();await page.getByRole('button',{name:'开始导入',exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>test.chooseCalls),2,'import must prompt for a library automatically; cancel preserves selection');
     console.log('library prompt ok');
+    const scope=page.getByLabel('导入范围');
+    assert.equal(await scope.inputValue(),'all');
+    assert.match(await page.locator('#modal .notice').innerText(),/本次导入 2 张/);
+    await scope.selectOption('visible');
+    assert.match(await page.locator('#modal .notice').innerText(),/本次导入 1 张/);
     await page.getByRole('button',{name:'开始导入',exact:true}).click();
     await page.waitForFunction(()=>test.imports.length===1);await page.locator('#taskbar[hidden]').waitFor({state:'attached'});await page.locator('#toggle-browse').click();await page.locator('.photo').first().waitFor();console.log('import ok');
+    assert.deepEqual(await page.evaluate(()=>test.imports[0][1]),['a']);
+    assert.deepEqual(await page.evaluate(async()=>[...(await import('/store.js')).state.selected.sd]),['b']);
     await page.locator('.photo').first().click({button:'right'});await page.getByRole('menuitem',{name:'标为成片',exact:true}).click();
     await page.waitForFunction(()=>test.calls.length===1);
     await page.locator('[data-stage=exports]').click();assert.equal(await page.locator('.photo.checked').count(),0,'stage switch clears original selection');

@@ -25,6 +25,7 @@ const server = http.createServer((req, res) => {
       get_edit_task:async()=>ok(fixture.task),
       start_edit_task:async(id,context)=>{fixture.starts.push({id,context});fixture.photos.find(p=>p.id===id).edited=1;fixture.task={id:'task-'+id,photo_id:id,state:'watching',export_dir:'C:/导出',return_context:context,candidates:[]};return ok(fixture.task)},
       continue_edit_task:async()=>ok({}),finish_edit_task:async()=>{fixture.task=null;return ok({state:'finished'})},
+      ignore_edit_candidates:async id=>{fixture.ignored=id;fixture.task.state='watching';fixture.task.candidates=[];return ok(fixture.task)},
       confirm_edit_candidate:async file=>{fixture.confirmed.push(file);const result={state:'completed',return_context:fixture.task.return_context};fixture.task=null;return ok(result)},open_edit_export_folder:async()=>ok(true),open_photo_location:async()=>ok(true)
     }};
   });
@@ -72,6 +73,12 @@ const server = http.createServer((req, res) => {
     assert.match(await page.locator('#edit-task-status [data-edit-step=export]').textContent(), /发现多张成片，请选择要收取的一张/);
     assert.equal(await page.locator('#edit-task-status [data-edit-step=export]').evaluate(node => node.classList.contains('current')), true);
     assert.deepEqual(await page.evaluate(()=>fixture.confirmed),[]);
+    await page.getByRole('button',{name:'都不收取，继续等待',exact:true}).click();
+    await page.waitForFunction(()=>fixture.ignored===fixture.task.id && !document.querySelector('#modal').open);
+    await page.evaluate(()=>{fixture.task.state='needs_confirmation';fixture.task.candidates=['C:/导出/a.jpg']});
+    await page.getByRole('button',{name:'选择成片',exact:true}).click();
+    assert.match(await page.locator('#modal-content').innerText(),/照片 5/);
+    assert.equal(await page.locator('#modal [data-edit-candidate]').count(),1);
     await page.locator('#modal [data-edit-candidate]').first().click();
     await page.waitForFunction(()=>fixture.confirmed.length===1);
     assert.deepEqual(await page.evaluate(()=>fixture.confirmed),['C:/导出/a.jpg']);

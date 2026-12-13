@@ -15,6 +15,29 @@ def sources(root, names, offset=0):
     return scan_source(root)
 
 
+def test_retry_keeps_only_failed_and_unprocessed_source_ids(tmp_path):
+    lib = Library(tmp_path / 'library')
+    try:
+        a, b, c = groups = sources(tmp_path / 'card', ['a', 'b', 'c'])
+        path = Path(b.files[0].path)
+        data = path.read_bytes()
+        path.unlink()
+        steps = []
+        report = lib.import_groups(groups, 'event', 'jpeg', lambda: len(steps) == 2,
+                                   lambda *args: steps.append(args))
+        assert report['cancelled']
+        assert report['source_outcomes'] == {a.id: 'imported', b.id: 'failed', c.id: 'pending'}
+        assert len(lib.catalog.photos()) == 1
+        path.write_bytes(data)
+        retry = [g for g in groups if report['source_outcomes'][g.id] in ('failed', 'pending')]
+        assert len(lib.import_groups(retry, 'event')['imported']) == 2
+        assert len(lib.catalog.photos()) == 3
+        assert set(lib.import_groups(groups, 'event')['source_outcomes'].values()) == {'existing'}
+        assert set(lib.import_groups(groups, 'event', 'raw')['source_outcomes'].values()) == {'unavailable'}
+    finally:
+        lib.close()
+
+
 def test_import_classifies_only_new_photos_in_current_activity(tmp_path):
     from pianji.services.import_pipeline import import_and_classify
 
