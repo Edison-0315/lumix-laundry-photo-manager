@@ -18,6 +18,7 @@ import {
   restoreGalleryScroll,
   onInspector,
   onFolder,
+  onPicksChanged,
   setupViewer,
 } from "../gallery.js";
 import { setupSelection } from "../selection.js";
@@ -44,6 +45,7 @@ import { syncChrome } from "../chrome-motion.js";
 import {prepareSidebarDetails} from '../sidebar-motion.js';
 import {api} from '../api.js';
 import {setupThumbnailWheel} from '../thumbnail-size.js';
+import {setupPickTools} from './pick-tools.js';
 import {
   enterWorkspaceFolder,
   stopWorkspaceTransition,
@@ -62,6 +64,7 @@ export function setupWorkspace({
   compare,
   identities,
   allPhotos,
+  picks,
 }) {
   const begin = button('开始修图', () => editTasks.startForSelection().catch(error), 'primary');
   begin.id = 'start-edit'; begin.hidden = true;
@@ -73,10 +76,13 @@ export function setupWorkspace({
         .then(() => fn(...args))
         .catch(error);
   let lastTopView, lastDatesKey = '';
+  const tools=setupPickTools({render,renderInspector,editTasks});
+  onPicksChanged(()=>{tools.selection();picks.schedule()});
   function render() {
     prepareSidebarDetails();
     stopWorkspaceTransition();
     const isSD = state.view === "sd";
+    tools.sync();
     document
       .querySelectorAll("[data-view]")
       .forEach((b) =>
@@ -90,7 +96,7 @@ export function setupWorkspace({
       : state.activities.find((a) => a.id === state.activity)?.name || "照片库";
     $("#subtitle").textContent = isSD
       ? state.source?.path || "选择SD卡或照片文件夹，在这里查看和选片"
-      : state.libraryScope === 'all' ? '当前照片库 · 按拍摄日期从新到旧'
+      : state.libraryScope === 'all' ? '当前照片库 · '+(state.sortOrder==='default'?'按拍摄日期从新到旧':$('#photo-sort').selectedOptions[0].textContent)
       : state.libraryScope === 'identities' ? '按人物集中查看不同活动的照片'
       : state.identityId ? '跨活动照片 · 保留原活动与目录' : "原片与成片关联管理 · 人物和修图阶段分别整理";
     $("#context").textContent = isSD
@@ -313,7 +319,7 @@ export function setupWorkspace({
     ).catch(error);
   });
   setupContextMenu(
-    { trash: () => deleteDialog(actionIds(), start) },
+    { trash: () => deleteDialog(actionIds(), start), ...tools.menu },
     renderInspector,
   );
   return render;

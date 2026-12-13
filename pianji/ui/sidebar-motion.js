@@ -36,10 +36,15 @@ function topHighlight(lens){
   function to(next){
     if(next.x===target?.x&&next.y===target?.y)return;
     const from=getComputedStyle(lens).transform;
-    jump(next);
-    animation=lens.animate([{transform:from},{transform:transform(next)}],{
-      duration:320,easing:getComputedStyle(document.documentElement).getPropertyValue('--ease-fluid').trim(),
+    // Keep the presented position until the compositor samples the first
+    // keyframe. Writing the target now can flash it for one pending frame.
+    stop();target=next;lens.style.transform=from;
+    const travel=animation=lens.animate([{transform:from},{transform:transform(next)}],{
+      // Spread the travel across the transition instead of covering almost
+      // the entire distance during the first cold layout of the photo grid.
+      duration:320,fill:'both',easing:'cubic-bezier(.36,.22,.36,1)',
     });
+    travel.finished.then(()=>{if(animation===travel)jump(next)},()=>{});
   }
   return {stop,jump,to};
 }

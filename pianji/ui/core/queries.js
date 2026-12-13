@@ -1,3 +1,4 @@
+const byName = new Intl.Collator("zh-CN", {numeric: true, sensitivity: "base"});
 /** Derived views over a supplied session; never loads files or renders UI. */
 export function createQueries(state) {
   function selected() {
@@ -78,7 +79,8 @@ export function createQueries(state) {
     const selStamp = sel ? selectionFingerprint(sel) : 0;
     const key = `${state.view}|${state.libraryScope}|${state.identityId || ""}|${state.activity || ""}|${state.sourceFolder}|${state.format}|${state.person}|${state.stage}|${state.date}|${state.ratingFilter || "all"}|${useSel ? 1 : 0}|${sel ? sel.size : 0}|${selStamp}|${sourceList.length}|${stamp}`;
     const hit = scopedCache[flag];
-    if (hit && hit.rowsRef === sourceList && hit.key === key) {
+    const marks = state.view === "sd" && state.hideImported ? state.importMarks : null;
+    if (hit && hit.rowsRef === sourceList && hit.key === key && hit.sort === state.sortOrder && hit.marks === marks) {
       if (!useSel || hit.selSnapshot.every((id) => sel.has(id))) {
         return hit.value;
       }
@@ -96,11 +98,21 @@ export function createQueries(state) {
           (state.stage === "exports" && p.primary_export_id)) &&
         (state.date === "all" || (p.captured_at?.slice(0, 10) || "unknown") === state.date) &&
         ratingMatches(p) &&
+        marks?.get(p.id) !== "complete" &&
         (flag || !state.onlySelected || selected().has(p.id)),
     );
     // Sort a derived array: never reorder the catalog or the source scan.
     // ISO-8601 timestamps sort identically under direct code-unit order at ~50x higher speed than ICU localeCompare.
-    if (state.view === "library" && state.libraryScope === "all") {
+    if (state.sortOrder && state.sortOrder !== "default") {
+      const [field, order] = state.sortOrder.split("-");
+      const sign = order === "desc" ? -1 : 1;
+      rows.sort((a, b) => {
+        if (field === "name") return sign * byName.compare(a.stem,b.stem);
+        if (field === "rating") return sign * ((a.rating||0) - (b.rating||0));
+        if (!a.captured_at || !b.captured_at) return Boolean(b.captured_at)-Boolean(a.captured_at);
+        return a.captured_at === b.captured_at ? 0 : sign * (a.captured_at > b.captured_at ? 1 : -1);
+      });
+    } else if (state.view === "library" && state.libraryScope === "all") {
       rows.sort((a, b) => {
         const ca = a.captured_at || "",
           cb = b.captured_at || "";
@@ -109,6 +121,7 @@ export function createQueries(state) {
       });
     }
     scopedCache[flag] = {
+      sort: state.sortOrder, marks,
       rowsRef: sourceList,
       key,
       selSnapshot: useSel ? [...sel] : null,

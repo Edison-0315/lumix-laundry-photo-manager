@@ -1,5 +1,5 @@
 import {state,$,selected,visible,current,button,el,error} from './store.js';
-import {syncSelection,openViewer} from './gallery.js';
+import {syncSelection,openViewer,renderGallery} from './gallery.js';
 import {reducedMotion} from './motion.js';
 import {attachGlass} from './glass.js';
 import {icon} from './icons.js';
@@ -32,7 +32,7 @@ function placeMenu(x,y){
 }
 
 export function setupContextMenu(actions,inspect){
-  const show=(x,y)=>{
+  const show=(x,y,previous=null)=>{
     close();const rows=visible().filter(p=>selected().has(p.id));if(!rows.length)return;
     origin=document.activeElement;scrollBoundary=$('#gallery');menu=el('div','context-menu');menu.setAttribute('role','menu');menu.setAttribute('aria-label',`已选 ${rows.length} 张照片`);
     menu.append(el('div','menu-heading',`已选 ${rows.length} 张照片`));
@@ -40,8 +40,19 @@ export function setupContextMenu(actions,inspect){
     add('查看大图',()=>openViewer(current()?.id||rows[0].id),rows.length!==1);
     if(state.view==='sd'){
       add('导入所选',()=>$('#import').click(),state.busy);
+      if(actions.basket){
+        if(previous)add('加入选片篮',()=>{previous.forEach(id=>selected().add(id));syncSelection();inspect()},state.busy);
+        else add('移出选片篮',()=>{
+          rows.forEach(p=>selected().delete(p.id));
+          if(state.onlySelected)renderGallery();else syncSelection();
+          inspect();
+        },state.busy);
+        add('查看选片篮',actions.basket,state.busy);
+      }
       add('取消选择',()=>{selected().clear();syncSelection();inspect()});
     }else{
+      if(actions.edit)add(rows.length>1?'按队列修图 ('+rows.length+')':'开始修图',()=>actions.edit(rows),state.busy||Boolean(state.editTask));
+      if(actions.lookup)add('编号查找',actions.lookup,state.busy);
       add('调整人物',()=>$('#assign').click(),state.busy);
       for(const [id,label]of [['mark-edited','标为已修'],['mark-pending','恢复待修'],['mark-finished','标为成片'],['unmark-finished','取消成片']]){
         const source=$('#'+id);if(!source.hidden)add(label,()=>source.click(),source.disabled);
@@ -53,8 +64,9 @@ export function setupContextMenu(actions,inspect){
   $('#gallery').addEventListener('contextmenu',e=>{
     e.preventDefault();const card=e.target.closest('.photo,.stack-card');if(!card)return;
     const ids=card.dataset.members?JSON.parse(card.dataset.members):[card.dataset.id];
-    if(!ids.every(id=>selected().has(id))){selected().clear();ids.forEach(id=>selected().add(id))}
-    state.current=ids[0];state.anchor[state.view]=ids[0];syncSelection();inspect();show(e.clientX,e.clientY);
+    const previous=ids.every(id=>selected().has(id))?null:new Set(selected());
+    if(previous){selected().clear();ids.forEach(id=>selected().add(id))}
+    state.current=ids[0];state.anchor[state.view]=ids[0];syncSelection();inspect();show(e.clientX,e.clientY,previous);
   });
   $('#more-actions').onclick=()=>{const r=$('#more-actions').getBoundingClientRect();show(r.left,r.top)};
   document.addEventListener('pointerdown',e=>{if(menu&&!menu.contains(e.target))close()});

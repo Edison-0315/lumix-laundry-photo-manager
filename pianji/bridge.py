@@ -8,6 +8,7 @@ import time
 import threading
 from .api import api, PathNotGranted
 from .review_bridge import ReviewBridge
+from .pick_bridge import PickBridge
 from . import source_reviews
 from .domain import uid
 from .services import source, photo_reads, edit_tasks, compare_reads
@@ -23,7 +24,7 @@ from .identity_bridge import IdentityBridge
 from .export_workflow_bridge import ExportWorkflowBridge, restore_entries, purge_entries
 
 
-class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge):
+class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge, PickBridge):
     def __init__(self, config_root, dialog=None, model_root=None):
         self._config = Path(config_root)
         self._config.mkdir(parents=True, exist_ok=True)
@@ -169,9 +170,9 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge):
         if source_token not in self._grants:
             raise PathNotGranted("请通过文件夹选择窗口指定来源")
         root = self._grants[source_token]
-        work = lambda cancel, progress: source.scan_photos(
-            root, self._scans, cancel, progress, formats
-        )
+        def work(cancel, progress):
+            result = source.scan_photos(root, self._scans, cancel, progress, formats)
+            return self._prepare_picks(result, root, formats, cancel)
         return self._submit("扫描照片", work)
 
     @api
@@ -340,7 +341,8 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge):
     @api
     def get_settings(self):
         with self._settings_lock:
-            return {**self._settings, "library_available": bool(self._lib)}
+            public = {k: v for k, v in self._settings.items() if k != "pick_sessions"}
+            return {**public, "library_available": bool(self._lib)}
 
     @api
     def choose_photoshop(self):
@@ -355,9 +357,15 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge):
 
     @api
     def save_settings(self, values):
-        if set(values) - {"photoshop", "thumbnail_size"}:
+        if set(values) - {"photoshop", "thumbnail_size", "photo_sorts"}:
             raise PathNotGranted("照片库须通过文件夹选择窗口设置")
         with self._settings_lock:
+            if "photo_sorts" in values:
+                sorts = values["photo_sorts"]
+                allowed = {"default","name-asc","name-desc","rating-desc","rating-asc","date-asc","date-desc"}
+                if not isinstance(sorts, dict) or set(sorts) - {"sd","library","all"} or not all(v in allowed for v in sorts.values()):
+                    raise ValueError("无效的照片排序")
+                self._settings["photo_sorts"] = dict(sorts)
             if "photoshop" in values:
                 self._settings["photoshop"] = (
                     str(validate_executable(values["photoshop"]))
@@ -369,7 +377,7 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge):
                     80, min(720, int(values["thumbnail_size"]))
                 )
             self._persist()
-            return dict(self._settings)
+            return {k: v for k, v in self._settings.items() if k != "pick_sessions"}
 
     @api
     def list_activities(self):

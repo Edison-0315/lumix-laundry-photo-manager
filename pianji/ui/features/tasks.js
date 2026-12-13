@@ -6,7 +6,7 @@ import { clearChoices } from "../choice-list.js";
 import { remember, clearHistory } from "../navigation.js";
 import { resultDialog } from "./result-dialog.js";
 
-export function createTaskController({ refresh, renderInspector, beforeSourceChange = async () => {} }) {
+export function createTaskController({ refresh, renderInspector, picks, beforeSourceChange = async () => {} }) {
   let taskId = null,
     proposedSource = null;
   async function start(name, ...args) {
@@ -52,6 +52,7 @@ export function createTaskController({ refresh, renderInspector, beforeSourceCha
             state.scanId = snap.result.scan_id;
             state.sourcePhotos = snap.result.photos;
             state.selected.sd.clear();
+            picks?.scanStarted(snap.result);
             state.current = null;
             clearChoices();
           }
@@ -71,6 +72,7 @@ export function createTaskController({ refresh, renderInspector, beforeSourceCha
               if (complete || ["imported", "updated", "existing"].includes(outcomes?.[id]))
                 state.selected.sd.delete(id);
             }
+            await picks?.save();
           }
           if (
             ["set_person", "set_edited"].includes(name) &&
@@ -111,6 +113,7 @@ export function createTaskController({ refresh, renderInspector, beforeSourceCha
                   ? `导入 ${snap.result.imported.length} 张，补充 ${snap.result.updated?.length || 0} 张，跳过 ${snap.result.skipped} 张`
                   : "操作已完成",
             );
+          if(name==="scan"&&snap.result?.scan_id)picks?.offerResume(snap.result);
           return snap;
         }
         await new Promise((resolve) => setTimeout(resolve, 250));
@@ -127,6 +130,7 @@ export function createTaskController({ refresh, renderInspector, beforeSourceCha
   async function scanSource() {
     if (state.busy) return;
     await beforeSourceChange();
+    await picks?.save();
     const result = await api("choose_source");
     if (!result) return;
     proposedSource = result;

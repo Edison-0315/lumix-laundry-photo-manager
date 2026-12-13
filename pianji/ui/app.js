@@ -14,9 +14,12 @@ import { syncSelection, restoreGalleryScroll } from "./gallery.js";
 import { onBeforeLibraryChange } from "./library-manager.js";
 import { createIdentitiesController } from "./features/identities.js";
 import { createAllPhotosController } from "./features/all-photos.js";
+import { createSourcePicks } from "./features/source-picks.js";
 
 setupChrome();
+const picks = createSourcePicks({render:()=>render(),inspect:()=>renderInspector()});
 const tasks = createTaskController({
+  picks,
   refresh,
   renderInspector: () => renderInspector(),
   beforeSourceChange: () => culling.beforeSourceChange(),
@@ -33,7 +36,7 @@ const sidebar = createSidebar({
   render: () => render(),
   start: tasks.start,
 });
-const render = setupWorkspace({ refresh, renderInspector, ...tasks, sidebar, editTasks, culling, compare, identities, allPhotos });
+const render = setupWorkspace({ refresh, renderInspector, ...tasks, sidebar, editTasks, culling, compare, identities, allPhotos, picks });
 
 let refreshRevision = 0;
 async function refresh(options = null) {
@@ -117,6 +120,7 @@ async function refresh(options = null) {
   }
   await culling.sync();
   if (!isCurrent()) return;
+  picks.refreshed();
   const draw = () => {
     if (!isCurrent()) return;
     render();
@@ -130,6 +134,7 @@ async function refresh(options = null) {
 ready()
   .then(async () => {
     state.settings = await api("get_settings");
+    state.photoSorts = {...state.settings.photo_sorts};
     state.thumbSize = state.settings.thumbnail_size || 240;
     $("#thumb-size").value = state.thumbSize;
     await refresh();

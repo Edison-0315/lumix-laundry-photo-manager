@@ -282,7 +282,20 @@ def main():
             from pianji.services import imports
             evaluate("nativeWorkflow.click('[data-view=sd]')")
             wait("workflowState.view==='sd' && document.querySelectorAll('.photo').length>=2")
+            wait("document.querySelector('.photo .import-state.complete')")
             picked = evaluate("Array.from(document.querySelectorAll('.photo')).slice(0,2).map(n=>{n.click();return n.dataset.id})")
+            evaluate("nativeWorkflow.click('#selection-count')")
+            wait("document.querySelectorAll('#modal .pick-result').length===2")
+            evaluate("nativeWorkflow.click('#modal button.primary')")
+            wait("!document.querySelector('#modal').open")
+            saved_scan = evaluate("workflowState.scanId")
+            evaluate("nativeWorkflow.click('#choose-source')")
+            wait("!workflowState.busy && document.querySelector('#modal[open] button.primary')?.textContent.includes('继续选片')")
+            evaluate("nativeWorkflow.click('#modal button.primary')")
+            wait("workflowState.selected.sd.size===2 && !document.querySelector('#modal').open")
+            assert set(evaluate("Array.from(workflowState.selected.sd)")) == set(picked)
+            assert evaluate("workflowState.scanId") != saved_scan
+            result['explicitRescanRestored'] = len(picked)
             evaluate("nativeWorkflow.click('#import')")
             wait("document.querySelector('#modal[open] select')")
             evaluate("Array.from(document.querySelectorAll('#modal button')).find(b=>b.textContent.trim()==='新建活动').click()")
@@ -307,6 +320,13 @@ def main():
             activity = evaluate("workflowState.activities.find(a=>a.name==='重试验证').id")
             assert len(bridge._lib.catalog.photos(activity)) == 2
             result["retryImport"] = {"submitted": 2, "retried": 1, "finalCount": 2}
+            evaluate("nativeWorkflow.click('#number-lookup')")
+            wait("document.querySelector('#lookup-text')")
+            evaluate("const input=document.querySelector('#lookup-text');input.value='workflow-01.jpg，workflow-00.jpg';input.dispatchEvent(new Event('input'))")
+            wait("document.querySelectorAll('#modal .pick-result[aria-pressed=true]').length===2")
+            assert evaluate("Array.from(document.querySelectorAll('#modal .pick-copy strong')).map(n=>n.textContent)") == ['workflow-01', 'workflow-00']
+            result['lookupOrderVerified'] = True
+            evaluate("document.querySelector('#modal').close()")
             assert {file.name: file.read_bytes() for file in source.iterdir()} == source_before, "Synthetic source was modified"
             result["browserErrors"] = evaluate("nativeWorkflow.errors")
             assert not result["browserErrors"], result["browserErrors"]

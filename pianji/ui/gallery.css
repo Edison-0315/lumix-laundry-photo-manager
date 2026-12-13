@@ -75,3 +75,13 @@
   content-visibility: auto;
   contain-intrinsic-size: auto none auto var(--card-intrinsic-height);
 }
+
+/* Match the extra line when a mixed row first enters the viewport. */
+.photo.with-edit-status { --status-line: 17px; --status-gap: 5px; }
+.photo.with-edit-status .edit-photo-status {
+  line-height: var(--status-line);
+  margin-bottom: var(--status-gap);
+}
+.photo.photo-deferred.with-edit-status {
+  contain-intrinsic-height: auto calc(var(--card-intrinsic-height) + var(--status-line) + var(--status-gap));
+}

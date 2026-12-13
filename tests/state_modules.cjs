@@ -25,5 +25,14 @@ const assert=require('node:assert/strict'),{pathToFileURL}=require('node:url'),p
  assert.deepEqual(q.visible().map(p=>p.id),['a2'],'rating filter change must invalidate memoized visible()');
  s.photos[1].rating=2;
  assert.deepEqual(q.visible().map(p=>p.id),[],'in-place photo rating mutation must never return stale memoized slice');
+ const ss=createState(),sq=createQueries(ss);
+ ss.sourcePhotos=[{id:'a',stem:'P10',rating:4,captured_at:'2026-12-10'}, {id:'b',stem:'P2',rating:1,captured_at:'2026-12-11'},{id:'c',stem:'P11',rating:2}];
+ const ids=()=>sq.visible().map(p=>p.id).join('');
+ ss.sortOrder='name-asc';assert.equal(ids(),'bac');
+ ss.sortOrder='rating-desc';assert.equal(ids(),'acb');
+ ss.sourcePhotos[1].rating=5;assert.equal(ids(),'bac');
+ ss.sortOrder='date-asc';assert.equal(ids(),'abc');
+ ss.sortOrder='date-desc';assert.equal(ids(),'bac');
+ assert.deepEqual(ss.sourcePhotos.map(p=>p.id),['a','b','c']);
  console.log('PASS isolated state, source pairing, combined filters, folder examples and selection reset');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -1,0 +1,32 @@
+/* Shared result surfaces use the existing glass dialog and native focus ring. */
+#photo-sort{max-width:132px;min-width:94px;padding-inline:8px;font-size:12px}
+#number-lookup{font-size:12px;gap:6px}
+#number-lookup .ui-icon{width:16px;height:16px}
+#selection-count.pick-count{min-height:30px;padding:4px 10px;gap:6px;border-radius:12px;font-size:13px;color:var(--accent)}
+#selection-count.pick-count:disabled{opacity:1;background:transparent;cursor:default}
+#selection-count.pick-count:enabled{background:#e9bb7014;border-color:#e9bb7030}
+#selection-count.pick-count:enabled::after{content:"›";font-size:18px;line-height:1}
+#selection-count.pick-count:enabled:hover{background:#e9bb7026}
+.import-state{position:absolute;z-index:1;bottom:5px;right:5px;box-sizing:border-box;max-width:calc(100% - 10px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 7px;border:1px solid #ffffff28;border-radius:12px;color:#ffdb9b;background:#241f18de;font-size:11px;pointer-events:none}
+.import-state.complete{background:#102e28dc;color:#b6f4d2}
+#modal:has(.pick-list){width:min(550px,94vw)}
+#modal .lookup-scope{display:flex;align-items:center;justify-content:space-between;gap:20px;color:var(--muted);margin-bottom:10px}
+.lookup-scope select{max-width:65%}
+.lookup-text{display:block;box-sizing:border-box;resize:vertical;width:100%;min-height:72px;max-height:20vh;background:#10121699;border:1px solid #ffffff24;border-radius:13px;color:inherit;padding:12px 14px;font:inherit}
+.lookup-text:focus{outline:2px solid var(--accent);outline-offset:1px}
+.pick-summary{margin:12px 0 8px;font-size:13px;line-height:1.65;color:var(--muted);max-height:12vh;overflow:auto;overflow-wrap:anywhere}
+.pick-list{display:grid;gap:6px;margin-top:12px;max-height:min(42vh,430px);overflow:auto;overscroll-behavior:contain;padding:3px;scrollbar-gutter:stable}
+.pick-list:empty{display:none}
+.pick-group{font-size:12px;font-weight:600;color:var(--accent);letter-spacing:.025em;padding:6px 4px 0}
+#modal .pick-result{display:grid;grid-template-columns:72px 1fr 22px;gap:14px;min-height:70px;align-items:center;justify-items:start;text-align:left;min-width:0;width:100%;padding:7px 12px 7px 7px;background:#ffffff06;border:1px solid #ffffff12;border-radius:14px;transition:background .16s,border-color .16s}
+#modal .pick-result:hover{background:#ffffff12}
+#modal .pick-result[aria-pressed=true]{background:#e9bb7015;border-color:#e9bb7066}
+.pick-thumb{width:72px;height:54px;border-radius:8px;background:#101113;display:grid;place-items:center;overflow:hidden}
+.pick-thumb img{width:100%;height:100%;object-fit:contain;min-height:0;min-width:0}
+.pick-copy{display:grid;max-width:100%;min-width:0;gap:4px}
+.pick-copy>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pick-tick{display:grid;place-items:center;width:20px;height:20px;border:1px solid #ffffff55;border-radius:50%;transition:background .16s}
+.pick-tick .ui-icon{width:14px;height:14px;opacity:0;transform:scale(.55);transition:opacity .13s,transform .2s var(--ease-fluid)}
+.pick-result[aria-pressed=true] .pick-tick{background:var(--accent);border-color:transparent;color:#201b13}
+.pick-result[aria-pressed=true] .ui-icon{opacity:1;transform:none}
+@media(prefers-reduced-motion:no-preference){.import-state{animation:pick-appear .15s ease-out}@keyframes pick-appear{from{opacity:0;transform:translateY(2px)}}}

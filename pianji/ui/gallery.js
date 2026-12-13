@@ -23,6 +23,21 @@ export function restoreGalleryScroll(top){
 }
 
 export function onCulling(hooks){culling=hooks}
+let picksChanged=()=>{};
+export function onPicksChanged(fn){picksChanged=fn}
+function importBadge(card,mark){
+  if(!mark||card.querySelector('.import-state'))return;
+  const label=mark==='complete'?'已导入':mark==='jpeg'?'仅 JPEG 已导入':'仅 RAW 已导入';
+  const tag=el('span','import-state '+mark,label);
+  tag.title=label;
+  card.querySelector('.picture').append(tag);
+}
+export function updateImportBadges(marks){
+  for(const [id,value] of Object.entries(marks)){
+    const card=cards.get(id);
+    if(card)importBadge(card,value);
+  }
+}
 export function onInspector(fn){inspectorHook=fn}
 export function onFolder(fn){folderHook=fn}
 export function syncSelection(){
@@ -58,6 +73,7 @@ export function syncSelection(){
   $('#unmark-finished').hidden=!exportView&&!picked.some(p=>p.primary_export_id);$('#unmark-finished').disabled=!picked.some(p=>p.primary_export_id)||state.busy;
   for(const id of ['choose-source','choose-library','settings','new-person','manage-people','new-activity'])$('#'+id).disabled=state.busy||(['new-person','manage-people'].includes(id)&&!state.activity)||(id==='new-activity'&&!state.settings.library_available);
   culling.selectionChanged?.();
+  picksChanged();
 }
 export function selectPhoto(id,event={}){
   if(event.detail>1)return;
@@ -71,9 +87,9 @@ export function selectPhoto(id,event={}){
   clearTimeout(filterTimer);if(state.onlySelected&&!set.has(id))filterTimer=setTimeout(renderGallery,500);
 }
 export function doubleClickPhoto(id){clearTimeout(filterTimer);if(beforeClick?.id===id&&beforeClick.view===state.view){selected().clear();beforeClick.selected.forEach(value=>selected().add(value));syncSelection()}beforeClick=null;if(state.onlySelected)renderGallery();openViewer(id)}
-export function updatePhotoThumbnail(id,url){const picture=cards.get(id)?.querySelector('.picture');if(!picture||picture.querySelector('img')?.src===url)return;const im=el('img');im.src=url;im.alt=cards.get(id).querySelector('.name').textContent;im.draggable=false;picture.replaceChildren(im)}
+export function updatePhotoThumbnail(id,url){const picture=cards.get(id)?.querySelector('.picture');if(!picture||picture.querySelector('img')?.src===url)return;const im=el('img');im.src=url;im.alt=cards.get(id).querySelector('.name').textContent;im.draggable=false;picture.querySelector('img,.placeholder')?.remove();picture.prepend(im)}
 function applyPreviewResult(node,p,result){
-  node.replaceChildren();
+  node.querySelector('img,.placeholder')?.remove();
   if(result?.url){const im=el('img');im.decoding='async';im.src=result.url;im.alt=p.stem;im.draggable=false;node.append(im)}
   else node.append(el('span','placeholder','无法预览'));
 }
@@ -202,9 +218,16 @@ export function renderGallery({frameBatched=false}={}){
     const badge=el('span','badge',hasRaw?(hasJpeg?'JPEG + RAW':'RAW'):'JPEG');
     const meta=el('div','meta');meta.append(el('span','',p.captured_at?.slice(0,10)||'日期未知'),el('span',p.missing?'warning':p.edited?'success':'',p.missing?'文件缺失':state.view==='sd'?'':p.primary_export_id?'有成片':p.edited?'已修':'待修'));
     card.append(picture,badge,pick,el('div','name',p.stem),meta);
+    if(scan)importBadge(card,state.importMarks.get(p.id));
     if(showActivity){const label=el('div','photo-activity',activityNames.get(p.activity_id)||'活动');label.title=label.textContent;card.append(label)}
     const rating=culling.renderRating?.(p);if(rating)card.append(rating);
-    if(state.view==='library'&&p.edited){const tags=[exportCount?'已完成成片':'待收取成片',hasXmp?'有 XMP':'',hasWork?'有工程':'',exportCount>1?exportCount+' 个成片版本':''].filter(Boolean);const status=el('div','edit-photo-status',tags.join(' · '));status.title=status.textContent;card.append(status)}
+    if(state.view==='library'&&p.edited){
+      const tags=[exportCount?'已完成成片':'待收取成片',hasXmp?'有 XMP':'',hasWork?'有工程':'',exportCount>1?exportCount+' 个成片版本':''].filter(Boolean);
+      const status=el('div','edit-photo-status',tags.join(' · '));
+      status.title=status.textContent;
+      card.classList.add('with-edit-status');
+      card.append(status);
+    }
     const checked=selSet.has(p.id);card.classList.toggle('checked',checked);card.setAttribute('aria-selected',String(checked));pick.setAttribute('aria-pressed',String(checked));if(checked)drawn.add(p.id);cards.set(p.id,card);
     yield card;
   }}
@@ -242,7 +265,10 @@ export function renderGallery({frameBatched=false}={}){
       measureFrame=requestAnimationFrame(()=>{
         measureFrame=0;
         if(rev!==revision||!sample.isConnected)return;
-        const h=sample.offsetHeight,w=sample.offsetWidth;
+        // Measure the common card body. Edited cards reserve their extra line
+        // separately, even when the first card in the current sort is edited.
+        const status=sample.querySelector('.edit-photo-status');
+        const h=sample.offsetHeight-(status?status.offsetHeight+parseFloat(getComputedStyle(status).marginBottom):0),w=sample.offsetWidth;
         if(h>40&&w>40){
           setCardChromeHeight(h-(w-14)*0.75);
           // contain-intrinsic-size applies to content-box; subtract 14px vertical padding+border.
@@ -253,7 +279,7 @@ export function renderGallery({frameBatched=false}={}){
     if(restoringScroll?.revision===rev)grid.scrollTop=restoringScroll.top;
   },done:()=>{grid.removeAttribute('aria-busy');if(restoringScroll?.revision===rev)grid.scrollTop=restoringScroll.top;restoringScroll?.cancel();grid.dispatchEvent(new Event('galleryready'))}});
   syncSelection();
-  feedbackChange(grid,JSON.stringify([state.activity,state.person,state.identityId,state.stage,state.date,state.format,state.onlySelected,state.ratingFilter,state.stackId,state.stackMode]),{scope:JSON.stringify([state.view,state.libraryScope,state.libraryScope==='all'?null:state.identityId,state.browse])});
+  feedbackChange(grid,JSON.stringify([state.activity,state.person,state.identityId,state.stage,state.date,state.format,state.onlySelected,state.ratingFilter,state.stackId,state.stackMode,state.sortOrder,state.hideImported]),{scope:JSON.stringify([state.view,state.libraryScope,state.libraryScope==='all'?null:state.identityId,state.browse])});
   if(freshScan&&(rows.length||folders.length))scanArrival=animateArrival(grid,{id:'source-scan-ready',duration:165,opacity:.72});
 }
 export function setupViewer(options={}){

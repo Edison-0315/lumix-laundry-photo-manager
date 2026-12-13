@@ -33,7 +33,8 @@ class ReviewBridge:
         result = []; ready = threading.Event()
         def read():
             try:
-                result.append(self._window.evaluate_js('window.__pianjiUnsavedRatings ? window.__pianjiUnsavedRatings() : null'))
+                result.append(self._window.evaluate_js(
+                    '({ratings:window.__pianjiUnsavedRatings?.() ?? null, picks:window.__pianjiPickSnapshot?.() ?? null})'))
             except Exception:
                 logging.exception('Review close state unavailable')
             finally: ready.set()
@@ -41,6 +42,13 @@ class ReviewBridge:
         threading.Thread(target=read,name='review-close-state',daemon=True).start()
         complete = ready.wait(3)
         reported = result[0] if result else None
+        if isinstance(reported, dict):
+            picks = reported.get('picks')
+            reported = reported.get('ratings')
+            if picks and not self.save_pick_session(*picks)['ok']:
+                if not self._window.create_confirmation_dialog(
+                    '选片进度未保存', '无法保存最新的选片篮。请检查来源是否可读。仍要关闭吗？'):
+                    return False
         uncertain = not complete or not result
         if isinstance(reported, int) and not isinstance(reported, bool) and reported >= 0:
             count = max(count, reported)

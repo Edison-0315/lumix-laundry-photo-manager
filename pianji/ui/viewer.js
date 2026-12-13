@@ -8,6 +8,7 @@ import {animateArrival} from './feedback-motion.js';
 let sequence=[],index=0,token=0,ready=false,pan=null,returnFocus=null,selectionChanged=false;
 let hooks={selection:()=>{},closed:()=>{}},motion;
 let entryRect=null,entryFromInspector=false,forcedExport=false;
+let resultView=null;
 let pendingDoubleClick=null;
 let lastStepDirection=1,slowSwitchTimer=0,restoreSelectFocus=false;
 const SESSION_CACHE_LIMIT=12;
@@ -21,7 +22,7 @@ let imageWidth=0,imageHeight=0,originalPixels=false,actualIntent=false,pixelToke
 let readingOriginal=false,waitingOriginal=null;
 
 function sessionKind(){
-  return (forcedExport||state.stage==='exports')&&state.view==='library'?'export':'preview';
+  return !resultView&&(forcedExport||state.stage==='exports')&&state.view==='library'?'export':'preview';
 }
 function sessionScanId(){
   return state.view==='sd'?state.scanId:null;
@@ -187,7 +188,7 @@ function unRubber(value,bound,dimension){
   return edge+over*dimension/(.35*Math.max(1,dimension-Math.abs(over)));
 }
 function syncControls(){
-  const photo=active(),picked=Boolean(photo&&selected().has(photo.id));
+  const photo=active(),picked=Boolean(photo&&(resultView?.selection||selected()).has(photo.id));
   $('#viewer-prev').disabled=index<=0;$('#viewer-next').disabled=index>=sequence.length-1;
   $('#viewer-position').textContent=sequence.length?`${index+1} / ${sequence.length}`:'';
   const select=$('#viewer-select');
@@ -252,7 +253,7 @@ async function loadPhoto({switching=false,revalidate=false}={}){
   const kind=sessionKind(),scanId=sessionScanId(),key=sessionKey(photo.id,kind,scanId);
   readContext={view:state.view,scanId:state.scanId,library:state.settings.library,revision:state.navigationRevision,export:kind==='export'};
   originalPixels=false;
-  state.current=photo.id;
+  if(!resultView)state.current=photo.id;
   $('#viewer-name').textContent=photo.stem;
 
   // Synchronous zero-flicker fast path when neighbor was preloaded & decoded in session memory.
@@ -306,7 +307,7 @@ async function loadPhoto({switching=false,revalidate=false}={}){
     }
   }
 }
-export function openViewer(id,origin=null,preferExport=false){
+export function openViewer(id,origin=null,preferExport=false,results=null){
   forcedExport=preferExport;
   let freshlyOpened=false;
   if(!$('#viewer').open){
@@ -316,7 +317,8 @@ export function openViewer(id,origin=null,preferExport=false){
     clearSessionPreloads();
     lastStepDirection=1;
     restoreSelectFocus=false;
-    sequence=[...visible()];index=sequence.findIndex(p=>p.id===id);if(index<0)return;
+    resultView=results;
+    sequence=[...(results?.photos||visible())];index=sequence.findIndex(p=>p.id===id);if(index<0){resultView=null;return}
     selectionChanged=false;returnFocus=document.activeElement;entryFromInspector=Boolean(origin?.closest('.inspector'));entryRect=spatialMotion()?sourceRect(id,origin):null;
     $('#viewer').showModal();$('#viewer-canvas').focus({preventScroll:true});
     freshlyOpened=true;
@@ -366,6 +368,7 @@ export function setupViewer(callbacks){
   });
   function toggle(){
     const photo=active();if(!photo||!ready)return;
+    if(resultView){resultView.toggle(photo.id);syncControls();return}
     const set=selected();set.has(photo.id)?set.delete(photo.id):set.add(photo.id);
     state.anchor[state.view]=photo.id;selectionChanged=true;hooks.selection();syncControls();
   }
@@ -378,7 +381,7 @@ export function setupViewer(callbacks){
     if(dialog.open)return; // A queued close event may arrive after an immediate reopen.
     clearSlowSwitchIndicator();
     restoreSelectFocus=false;
-    const destination=ready&&spatialMotion()?(entryFromInspector?sourceRect(active()?.id,$('.inspector .large-thumb')):sourceRect(active()?.id)):null;
+    const destination=ready&&spatialMotion()?(resultView?sourceRect(active()?.id,resultView.thumbnail(active()?.id)):entryFromInspector?sourceRect(active()?.id,$('.inspector .large-thumb')):sourceRect(active()?.id)):null;
     if(destination){
       const value=motion.value,target=transformAt(destination),image=$('#viewer-image');
       const factor=imageWidth/image.naturalWidth;
@@ -387,6 +390,7 @@ export function setupViewer(callbacks){
     clearSessionPreloads();
     entryRect=null;pendingDoubleClick=null;
     token++;cancelOriginal();readContext=null;stopPan();motion.stop();ready=false;setLoading(false);hooks.closed(selectionChanged);selectionChanged=false;
+    if(resultView){resultView=null;returnFocus?.focus({preventScroll:true});return}
     const card=[...$('#gallery').querySelectorAll('.photo')].find(node=>node.dataset.id===state.current);
     const target=card||(returnFocus?.isConnected&&returnFocus!==document.body?returnFocus:$('#gallery'));
     if(card)card.tabIndex=-1;target.focus({preventScroll:true});

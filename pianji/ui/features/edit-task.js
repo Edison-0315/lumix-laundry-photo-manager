@@ -201,6 +201,7 @@ export function createEditTaskController({ refresh, render, closeCompare = () =>
       invalidateLibraryPreviews();
       await refresh();
       toast(task.error ? '修图任务已保留，可点继续修图重试' : '修图任务已就绪：完成修图后，将一张成片导出到指定目录');
+      return task;
     } finally {
       state.busy = false; signature = ''; render(); renderStatus(); schedule();
     }
@@ -275,7 +276,7 @@ export function createEditTaskController({ refresh, render, closeCompare = () =>
   }
   function dispose() { disposed = true; revision++; clearTimeout(timer); }
   window.addEventListener('pagehide', dispose, {once:true});
-  return {initialise, syncLibrary, startForSelection, inspectorTargets,
+  return {initialise, syncLibrary, startForSelection, startPhotos, inspectorTargets,
     startFromInspector: photo => startPhotos(inspectorTargets(photo)),
     poll, restore, renderStatus, continueEditing, finish, dispose};
 }
