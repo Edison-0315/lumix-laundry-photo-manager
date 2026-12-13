@@ -1,6 +1,6 @@
-param(
+﻿param(
   [string]$Python = 'python',
-  [string]$Version = '0.15.4',
+  [string]$Version = '0.16.0',
   [string]$OutputsRoot = '',
   [string]$BuildRoot = ''
 )

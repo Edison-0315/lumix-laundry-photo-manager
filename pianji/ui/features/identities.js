@@ -26,7 +26,7 @@ export function createIdentitiesController({refresh,render}) {
       const {art,photo,epoch}=coverQueue.shift();
       if(epoch!==coverEpoch||!art.isConnected)continue;
       activeCovers++;
-      preview(photo,'thumb').then(result=>{
+      preview(photo,'thumb',null,{preferCache:true}).then(result=>{
         if(epoch!==coverEpoch||!art.isConnected||!result.url)return;
         const image=el('img');image.alt='';image.decoding='async';image.src=result.url;art.replaceChildren(image);
       }).catch(()=>{}).finally(()=>{activeCovers--;pumpCovers()});

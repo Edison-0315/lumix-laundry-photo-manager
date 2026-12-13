@@ -111,6 +111,7 @@ export function createSidebar({ refresh, render, start }) {
     state.current = null;
     render();
   }
+  let foldersSignature = "", activitiesSignature = "", peopleSignature = "";
   function renderFolders() {
     const show = state.view === "sd" && Boolean(state.scanId);
     $("#source-section").hidden = !show;
@@ -118,27 +119,50 @@ export function createSidebar({ refresh, render, start }) {
     if (!show) return;
     const rows = folderPaths(),
       container = $("#source-folders");
-    container.replaceChildren();
-    for (const path of rows) {
-      const b = sideButton(
-        path || "来源根目录",
-        state.sourceFolder === path,
-        () => chooseFolder(path),
-        state.sourcePhotos.filter((p) => sourceDirs(p).includes(path)).length,
-      );
-      b.setAttribute("aria-label", "文件夹 " + (path || "来源根目录"));
-      b.title = path || state.source?.path || "";
-      container.append(b);
+    const counts = new Map();
+    for (const p of state.sourcePhotos) {
+      for (const dir of sourceDirs(p)) {
+        counts.set(dir, (counts.get(dir) || 0) + 1);
+      }
     }
-    if (rows.length > 1)
-      container.append(
-        sideButton(
+    const nextSig = `${state.scanId || ""}|${state.source?.path || ""}|${rows.join("\0")}`;
+    if (nextSig !== foldersSignature || container.childElementCount !== rows.length + (rows.length > 1 ? 1 : 0)) {
+      foldersSignature = nextSig;
+      container.replaceChildren();
+      for (const path of rows) {
+        const b = sideButton(
+          path || "来源根目录",
+          state.sourceFolder === path,
+          () => chooseFolder(path),
+          counts.get(path) || 0,
+        );
+        b.dataset.sourcePath = path;
+        b.setAttribute("aria-label", "文件夹 " + (path || "来源根目录"));
+        b.title = path || state.source?.path || "";
+        container.append(b);
+      }
+      if (rows.length > 1) {
+        const allBtn = sideButton(
           "全部子文件夹",
           state.sourceFolder === "*",
           () => chooseFolder("*"),
           state.sourcePhotos.length,
-        ),
-      );
+        );
+        allBtn.dataset.sourcePath = "*";
+        container.append(allBtn);
+      }
+    } else {
+      for (const b of container.children) {
+        const path = b.dataset.sourcePath ?? "";
+        b.classList.toggle("active", state.sourceFolder === path);
+        const countNode = b.querySelector(".count");
+        if (countNode) {
+          const c = path === "*" ? state.sourcePhotos.length : (counts.get(path) || 0);
+          const text = String(c);
+          if (countNode.textContent !== text) countNode.textContent = text;
+        }
+      }
+    }
     const crumb = $("#source-breadcrumbs");
     crumb.replaceChildren(button("来源根目录", () => chooseFolder("")));
     if (state.sourceFolder === "*")
@@ -240,42 +264,75 @@ export function createSidebar({ refresh, render, start }) {
   });
   function renderNavigation() {
     const isSD = state.view === "sd";
-    $("#activities").replaceChildren(
-      ...state.activities.map((a) => {
-        const b = sideButton(a.name, state.libraryScope !== 'all' && !state.identityId && a.id === state.activity, () =>
-          openActivity(a.id),
-        );
-        b.firstElementChild.replaceWith(icon("calendar"));
-        b.dataset.activity = a.id;
-        return b;
-      }),
-    );
+    const actContainer = $("#activities");
+    const nextActSig = state.activities.map((a) => `${a.id}\0${a.name}`).join("\n");
+    if (nextActSig !== activitiesSignature || actContainer.childElementCount !== state.activities.length) {
+      activitiesSignature = nextActSig;
+      actContainer.replaceChildren(
+        ...state.activities.map((a) => {
+          const b = sideButton(
+            a.name,
+            state.libraryScope !== 'all' && !state.identityId && a.id === state.activity,
+            () => openActivity(a.id),
+          );
+          b.firstElementChild.replaceWith(icon("calendar"));
+          b.dataset.activity = a.id;
+          return b;
+        }),
+      );
+    } else {
+      for (const b of actContainer.children) {
+        b.classList.toggle("active", state.libraryScope !== 'all' && !state.identityId && b.dataset.activity === state.activity);
+      }
+    }
     $("#people-all").classList.toggle("active", state.libraryScope === 'activity' && !state.identityId && state.person === "all");
     syncPeopleDisclosure();
-    $("#people").replaceChildren(
-      ...state.people.map((p) => {
-        const b = sideButton(
-          p.name,
-          state.libraryScope !== 'all' && !state.identityId && state.person === p.id,
-          () => openPerson(p.id),
-          state.photos.filter(
-            (row) =>
-              row.activity_id === state.activity && row.person_id === p.id,
-          ).length,
-        );
-        b.firstElementChild.replaceWith(
-          icon(
-            p.role === "group"
-              ? "users"
-              : p.role === "unclassified"
-                ? "inbox"
-                : "person",
-          ),
-        );
-        b.dataset.person = p.id;
-        return b;
-      }),
-    );
+    const personCounts = new Map();
+    if (!isSD && state.libraryScope !== 'all' && state.activity && state.people.length) {
+      for (const row of state.photos) {
+        if (row.activity_id === state.activity) {
+          personCounts.set(row.person_id, (personCounts.get(row.person_id) || 0) + 1);
+        }
+      }
+    }
+    const peopleContainer = $("#people");
+    const nextPeopleSig = state.people.map((p) => `${p.id}\0${p.name}\0${p.role || ""}`).join("\n");
+    if (nextPeopleSig !== peopleSignature || peopleContainer.childElementCount !== state.people.length) {
+      peopleSignature = nextPeopleSig;
+      peopleContainer.replaceChildren(
+        ...state.people.map((p) => {
+          const b = sideButton(
+            p.name,
+            state.libraryScope !== 'all' && !state.identityId && state.person === p.id,
+            () => openPerson(p.id),
+            personCounts.get(p.id) || 0,
+          );
+          b.firstElementChild.replaceWith(
+            icon(
+              p.role === "group"
+                ? "users"
+                : p.role === "unclassified"
+                  ? "inbox"
+                  : "person",
+            ),
+          );
+          b.dataset.person = p.id;
+          return b;
+        }),
+      );
+    } else {
+      for (const b of peopleContainer.children) {
+        const pid = b.dataset.person;
+        b.classList.toggle("active", state.libraryScope !== 'all' && !state.identityId && state.person === pid);
+        if (!isSD && state.libraryScope !== 'all') {
+          const countNode = b.querySelector(".count");
+          if (countNode) {
+            const text = String(personCounts.get(pid) || 0);
+            if (countNode.textContent !== text) countNode.textContent = text;
+          }
+        }
+      }
+    }
     const crumbs = $("#library-breadcrumbs");
     crumbs.hidden = isSD;
     crumbs.replaceChildren(button("全部人物", () => openPerson("all")));

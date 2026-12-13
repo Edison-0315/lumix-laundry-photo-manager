@@ -1,24 +1,22 @@
-# LUMIX 洗衣机管理器 · v0.15.4
+# LUMIX 洗衣机管理器 · v0.16.0
 
-**[下载 Windows 便携包](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/download/v0.15.4/LUMIX-Photo-Manager-Windows-0.15.4.zip)** · [版本说明与校验文件](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/tag/v0.15.4)
+**[下载 Windows 便携包](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/download/v0.16.0/LUMIX-Photo-Manager-Windows-0.16.0.zip)** · [版本说明与校验文件](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/tag/v0.16.0)
 
-## Windows 11 · 0.15.4
+## Windows 11 · 0.16.0
 
 从 SD 卡选片到 Photoshop 导出，照片按活动和人物整理。
 
-本次更新修复了 0.15.3 中跨目录导入漏选、批量修图可能关联错图的问题，并增加导入重试。
+本次更新为**流畅度与大图预加载专项优化**，延续现有深色液态玻璃设计与连续动效，保留全部框选、缩放、文件夹转场和修图队列功能。
 
-- **跨文件夹选片**　默认导入这次扫描的全部勾选。选择「仅当前可见」时，其他文件夹和筛选隐藏的勾选会保留。缺少指定格式的照片也保留勾选。
-- **导入中断后继续**　取消或部分失败时，点击结果窗口的「重试」，沿用原活动和格式，只处理失败和未处理的照片。重新扫描或重启前请完成重试。
-- **修图队列核对成片**　轮到 B 时再导出 A 的第二版，文件会留在导出目录，B 继续等待。改名、重名或出现多个候选时，可核对后收取，也可以选择「都不收取，继续等待」。
-
-建议用原片名或带版本号的名称导出，例如 `P1004821_v2.jpg`。软件按文件名判断归属，无法发现用 B 的文件名保存 A 内容的情况。旧版已关联的成片不会自动调整。
+- **三入口切换流畅化**　对查询结果记忆化并复用侧栏目录节点，首屏外卡片延迟渲染（`content-visibility: auto`），在顶部「选片／照片库／所有照片」玻璃高亮滑动期间保护帧率；同一会话内切回自动记住各自滚动位置。
+- **双层有界预览缓存**　缩略图与大图采用有界内存缓存，大幅减少重复跨进程读取，快速滚动时跳过已滑出视口的请求；点击详情或重新打开大图仍核对磁盘文件变化，外部 Photoshop 保存后立即刷新。
+- **大图预加载与零闪黑切图**　按 `←` / `→` 方向提前预解码相邻大图，连续切图无缝替换不闪黑；跳过预读范围慢读时保留旧图、超过约 100ms 轻压暗提示加载并暂锁选中/评分/缩放防误触。
 
 ### 使用方法
 
-下载 `LUMIX-Photo-Manager-Windows-0.15.4.zip` 并完整解压。关闭旧版后运行「洗衣机管理器.exe」，可直接打开现有照片库。需要 Microsoft Edge WebView2 Runtime。
+下载 `LUMIX-Photo-Manager-Windows-0.16.0.zip` 并完整解压。关闭旧版后运行「洗衣机管理器.exe」，可直接打开现有照片库。需要 Microsoft Edge WebView2 Runtime。
 
-[更新日志](https://github.com/Edison-0315/lumix-laundry-photo-manager/blob/v0.15.4/docs/0.15.4-更新日志.md) · [使用说明](https://github.com/Edison-0315/lumix-laundry-photo-manager/blob/v0.15.4/docs/使用说明.md) · [历史版本](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases)
+[更新日志](https://github.com/Edison-0315/lumix-laundry-photo-manager/blob/v0.16.0/docs/0.16.0-更新日志.md) · [使用说明](https://github.com/Edison-0315/lumix-laundry-photo-manager/blob/v0.16.0/docs/使用说明.md) · [历史版本](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases)
 
 ## 主要功能
 
@@ -40,7 +38,8 @@
 
 | 版本 | 主要更新 | 发布页 |
 |---|---|---|
-| **0.15.4** | 跨目录导入、未完成项重试、队列成片归属保护 | [下载](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/tag/v0.15.4) |
+| **0.16.0** | 三入口切换流畅化、双层预览缓存、大图方向预加载与零闪黑切图 | [下载](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/tag/v0.16.0) |
+| 0.15.4 | 跨目录导入、未完成项重试、队列成片归属保护 | [下载](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/tag/v0.15.4) |
 | 0.15.3 | 选片比较、跨活动人物、修图队列与成片版本管理 | [下载](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/tag/v0.15.3) |
 | **0.12.1 正式版** | 缩略图比例与连续调整修复；累计玻璃动效升级；前后端模块化。 | [下载](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/tag/v0.12.1) |
 | 0.1 | 首个 Windows 便携版：选片、导入、本机人脸分组、Photoshop 关联和原片归档。 | [下载](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/tag/v0.1.0) |

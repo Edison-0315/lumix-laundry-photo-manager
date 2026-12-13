@@ -41,6 +41,7 @@ export function createInspector({ refresh, start, editTasks }) {
             ? "export-thumb"
             : "thumb",
           state.view === "sd" ? state.scanId : null,
+          { preferCache: true },
         )
           .then((result) => {
             if (rev === inspectorRevision)

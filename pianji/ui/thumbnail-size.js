@@ -3,7 +3,18 @@ import { state, $, error } from './store.js';
 import { api } from './api.js';
 import { syncThumbnailControl } from './sidebar-motion.js';
 
-let frame = 0, saveTimer = 0;
+let frame = 0, saveTimer = 0, cardChromeHeight = 98;
+
+export function setCardChromeHeight(px) {
+  if (Number.isFinite(px) && px >= 40 && px <= 220) cardChromeHeight = px;
+}
+
+export function estimateCardIntrinsicHeight(thumbSize = state.thumbSize, grid = $('#gallery')) {
+  const avail = grid?.clientWidth ? Math.max(80, grid.clientWidth - 36) : thumbSize;
+  const width = Math.min(thumbSize, avail);
+  // contain-intrinsic-size specifies content-box height; subtract 14px vertical padding+border.
+  return Math.round(Math.max(86, (width - 14) * 0.75 + cardChromeHeight - 14));
+}
 
 export function setThumbnailSize(value) {
   state.thumbSize = Math.max(80, Math.min(720, Number(value) || 240));
@@ -15,6 +26,7 @@ export function setThumbnailSize(value) {
     const grid = $('#gallery');
     grid.dispatchEvent(new Event('layoutchange'));
     grid.style.setProperty('--thumb-size', state.thumbSize + 'px');
+    grid.style.setProperty('--card-intrinsic-height', estimateCardIntrinsicHeight(state.thumbSize, grid) + 'px');
   });
 
   clearTimeout(saveTimer);

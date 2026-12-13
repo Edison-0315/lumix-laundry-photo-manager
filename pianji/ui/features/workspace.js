@@ -15,6 +15,7 @@ import {
   renderGallery,
   syncSelection,
   setThumbnailSize,
+  restoreGalleryScroll,
   onInspector,
   onFolder,
   setupViewer,
@@ -37,7 +38,7 @@ import {
   folderScope,
   selectableFolderKeys,
 } from "../choice-list.js";
-import { remember, goBack, beginNavigation } from "../navigation.js";
+import { remember, goBack, beginNavigation, rememberTopScroll, recallTopScroll } from "../navigation.js";
 import { decorateControls } from "../icons.js";
 import { syncChrome } from "../chrome-motion.js";
 import {prepareSidebarDetails} from '../sidebar-motion.js';
@@ -71,7 +72,7 @@ export function setupWorkspace({
       Promise.resolve()
         .then(() => fn(...args))
         .catch(error);
-  let lastTopView;
+  let lastTopView, lastDatesKey = '';
   function render() {
     prepareSidebarDetails();
     stopWorkspaceTransition();
@@ -126,31 +127,35 @@ export function setupWorkspace({
       ),
     ].sort();
     const date = $("#date-filter");
-    date.replaceChildren();
-    for (const value of ["all", ...dates]) {
-      const o = el(
-        "option",
-        "",
-        value === "all"
-          ? "所有日期"
-          : value === "unknown"
-            ? "拍摄日期未知"
-            : value,
-      );
-      o.value = value;
-      date.append(o);
+    const datesKey = dates.join("|");
+    if (datesKey !== lastDatesKey) {
+      lastDatesKey = datesKey;
+      date.replaceChildren();
+      for (const value of ["all", ...dates]) {
+        const o = el(
+          "option",
+          "",
+          value === "all"
+            ? "所有日期"
+            : value === "unknown"
+              ? "拍摄日期未知"
+              : value,
+        );
+        o.value = value;
+        date.append(o);
+      }
     }
     if (!dates.includes(state.date)) state.date = "all";
     date.value = state.date;
     $("#only-selected").checked = state.onlySelected;
-    culling.renderControls();
-    $("#compare-selected").onclick = () => compare.open(visible().filter(p=>selected().has(p.id)),{scanId:state.view==='sd'?state.scanId:null,initialId:state.current});
-    if (!visible().some((p) => p.id === state.current))
-      state.current = visible().find((p) => selected().has(p.id))?.id || null;
+    const rows = visible();
+    if (!rows.some((p) => p.id === state.current))
+      state.current = rows.find((p) => selected().has(p.id))?.id || null;
     const topView = isSD ? 'source' : state.libraryScope === 'all' ? 'all' : 'library';
     const frameBatched = topView !== lastTopView;
     lastTopView = topView;
     renderGallery({frameBatched});
+    $("#compare-selected").onclick = () => compare.open(visible().filter(p=>selected().has(p.id)),{scanId:state.view==='sd'?state.scanId:null,initialId:state.current});
     renderInspector();
     editTasks.renderStatus();
     decorateControls();
@@ -170,7 +175,7 @@ export function setupWorkspace({
           if(!people.length)people=await api('list_people',nextActivity);
           if(navigation!==state.navigationRevision||library!==state.settings.library)return;
         }
-        if (state.view !== b.dataset.view||leaveAll) remember();
+        if (state.view !== b.dataset.view||leaveAll) { rememberTopScroll(); remember(); }
         if(leaveAll){resetLibrarySelection();state.libraryScope='activity';state.identityId=null;state.activity=state.activities[0]?.id||null;state.person='all';state.browse='folders';state.stage='all'}
         state.view = b.dataset.view;
         if(state.view==='sd')state.identityId=null;
@@ -179,6 +184,8 @@ export function setupWorkspace({
         state.onlySelected = false;
         if(state.view==='library'){state.people=people;if(!state.activity&&state.libraryScope!=='all'&&!state.identityId)state.activity=nextActivity}
         render();
+        const savedScroll = recallTopScroll();
+        if (savedScroll > 0) restoreGalleryScroll(savedScroll);
       })),
   );
   document.querySelectorAll("[data-stage]").forEach(
@@ -253,6 +260,7 @@ export function setupWorkspace({
     );
   };
   $("#date-filter").onchange = (e) => {
+    rememberTopScroll();
     beginNavigation();
     if (state.view === "library") resetLibrarySelection();
     state.date = e.target.value;
@@ -260,11 +268,13 @@ export function setupWorkspace({
     renderInspector();
   };
   $("#only-selected").onchange = (e) => {
+    rememberTopScroll();
     beginNavigation();
     state.onlySelected = e.target.checked;
     renderGallery();
   };
   $("#format-filter").onchange = (e) => {
+    rememberTopScroll();
     beginNavigation();
     if (state.view === "library") resetLibrarySelection();
     state.format = e.target.value;

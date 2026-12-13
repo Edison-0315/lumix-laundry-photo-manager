@@ -333,6 +333,7 @@ export function createCullingController({ refresh, render, renderInspector }) {
     const status=el('span','small muted');status.id='review-status';status.setAttribute('role','status');bar.append(status);
     add('review-retry','重试保存',retry);attachToolGlass(bar);$('#gallery').before(bar);
   }
+  let savedFiltersSignature = null;
   function renderControls() {
     mount(); const show=available();$('#culling-controls').hidden=!show;$('#culling-actions').hidden=!show;
     if (!show) return;
@@ -352,7 +353,16 @@ export function createCullingController({ refresh, render, renderInspector }) {
     const pending=[...ctx.edits.values()].filter(e=>e.promise).length,failed=[...ctx.edits.values()].filter(e=>e.error&&!e.promise).length;
     $('#review-status').textContent=[pending?`保存中 · ${pending} 张未保存`:failed?`${failed} 张评分未保存`:ctx.edits.size?'评分已保存':'',job?`${job.label}${job.total?' '+job.done+'/'+job.total:''}`:'',ctx.loadError||'',ctx.errors.length?`${ctx.errors.length} 项读取错误：${ctx.errors.map(e=>[e.path,e.message].filter(Boolean).join('：')).join('；')}`:''].filter(Boolean).join(' · ');
     $('#review-status').title=[...ctx.edits.values()].filter(e=>e.error).map(e=>e.error).join('；');$('#review-retry').hidden=!failed;
-    const saved=$('#saved-review-filters');saved.replaceChildren();for(const f of [{id:'',name:'加载筛选'},...state.savedReviewFilters]){const o=el('option','',f.name);o.value=f.id;saved.append(o)}
+    const nextSavedSig = state.savedReviewFilters.map(f => `${f.id}:${f.name}`).join('\0');
+    const saved = $('#saved-review-filters');
+    if (nextSavedSig !== savedFiltersSignature) {
+      savedFiltersSignature = nextSavedSig;
+      saved.replaceChildren();
+      for (const f of [{id:'',name:'加载筛选'},...state.savedReviewFilters]) {
+        const o = el('option','',f.name); o.value = f.id; saved.append(o);
+      }
+    }
+    saved.value = '';
   }
   const unsavedCount=()=>[...contexts.values()].reduce((n,c)=>n+[...c.edits.values()].filter(x=>x.promise||x.error).length,0);
   // Native close reads this synchronously from a worker, never from its UI closing callback.

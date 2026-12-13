@@ -7,6 +7,7 @@
 
 /* Keep the requested size across column changes; spare space stays at the right. */
 #gallery {
+  --card-intrinsic-height: 268px;
   grid-template-columns: repeat(auto-fill, minmax(0, min(var(--thumb-size), 100%)));
   scrollbar-gutter: stable;
   /* Size changes must not let the browser choose a new row as a scroll anchor. */
@@ -68,3 +69,9 @@
 
 /* Localize card layout/style invalidation while the next batch is appended. */
 .photo { contain: layout style; }
+
+/* Below-the-fold cards skip subtree layout/paint until scrolled near viewport. */
+.photo.photo-deferred {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto var(--card-intrinsic-height);
+}

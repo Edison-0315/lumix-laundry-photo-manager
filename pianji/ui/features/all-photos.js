@@ -1,6 +1,7 @@
 import {state, $, el, resetLibrarySelection, error} from '../store.js';
 import {api} from '../api.js';
-import {remember, beginNavigation} from '../navigation.js';
+import {remember, beginNavigation, rememberTopScroll, recallTopScroll} from '../navigation.js';
+import {restoreGalleryScroll} from '../gallery.js';
 import {icon} from '../icons.js';
 
 /** Derived navigation over the existing catalog; never owns a second photo list. */
@@ -34,10 +35,11 @@ export function createAllPhotosController({refresh,render}) {
   entry.onclick=safe(async()=>{
     if(state.busy)return;
     if(state.view==='library'&&state.libraryScope==='all'&&!state.activity&&state.person==='all'&&!state.identityId&&state.stage==='all'&&state.date==='all'&&state.format==='all'&&state.ratingFilter==='all'&&state.stackMode==='flat'&&!state.stackId&&!state.onlySelected){beginNavigation();return;}
-    beginNavigation();remember();resetLibrarySelection();
+    beginNavigation();rememberTopScroll();remember();resetLibrarySelection();
     state.libraryScope='all';state.view='library';state.activity=null;state.person='all';state.identityId=null;
     state.stage='all';state.date='all';state.format='all';state.ratingFilter='all';state.stackMode='flat';state.browse='photos';
     render();
+    const savedScroll=recallTopScroll();if(savedScroll>0)restoreGalleryScroll(savedScroll);
   });
   activity.onchange=safe(async()=>{
     beginNavigation();remember();resetLibrarySelection();state.activity=activity.value||null;state.person='all';await refresh();

@@ -17,5 +17,13 @@ const assert=require('node:assert/strict'),{pathToFileURL}=require('node:url'),p
  assert.deepEqual(q.libraryFolders().map(f=>[f.key,f.count,f.examples[0].id]),[['alice',1,'a1'],['bob',1,'a2']]);
  s.selected.library.add('a1');s.current='a1';s.anchor.library='a1';s.lastOperation={id:'op'};s.onlySelected=true;
  q.resetLibrarySelection();assert.equal(s.selected.library.size,0);assert.equal(s.current,null);assert.equal(s.anchor.library,null);assert.equal(s.lastOperation,null);assert.equal(s.onlySelected,false);assert(s.selected.sd.has('pair'));
+ // Repeated identical queries reuse memoized array, while in-place rating/edit or selection changes invalidate immediately.
+ s.libraryScope='all';s.stage='all';
+ const firstVisible=q.visible();
+ assert.equal(q.visible(),firstVisible,'unchanged state must reuse memoized visible() slice');
+ s.photos[1].rating=5;s.ratingFilter='min:4';
+ assert.deepEqual(q.visible().map(p=>p.id),['a2'],'rating filter change must invalidate memoized visible()');
+ s.photos[1].rating=2;
+ assert.deepEqual(q.visible().map(p=>p.id),[],'in-place photo rating mutation must never return stale memoized slice');
  console.log('PASS isolated state, source pairing, combined filters, folder examples and selection reset');
 })().catch(e=>{console.error(e);process.exitCode=1});
