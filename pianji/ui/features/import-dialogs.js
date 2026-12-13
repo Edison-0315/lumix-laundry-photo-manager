@@ -1,4 +1,4 @@
-import { state, assets, el, button, error, toast } from "../store.js";
+import { state, assets, visible, el, button, error, toast } from "../store.js";
 import { api } from "../api.js";
 import { modal, field, confirmAction } from "../core/modal.js";
 
@@ -7,7 +7,7 @@ export async function importDialog(start, refresh, activityName = null) {
     const { libraryDialog } = await import("../library-manager.js");
     if (!(await libraryDialog(refresh))) return;
   }
-  const ids = [...state.selected.sd];
+  const ids = visible().filter(p => state.selected.sd.has(p.id)).map(p => p.id);
   if (!ids.length) return;
   const m = modal("导入所选照片"),
     labelActivity = el("label", "", "活动名称"),
@@ -82,7 +82,7 @@ export async function importDialog(start, refresh, activityName = null) {
             a.kind === select.value ||
             (select.value === "raw" && a.kind === "xmp"),
         );
-    summary.textContent = `已选 ${ids.length} 张照片，预计 ${files.length} 个文件。\n目标：${name.value ? state.settings.library + "\\" + name.value + "\\待分类\\选出原片" : "请先选择或新建活动"}\n从来源复制，源文件保留；导入后可识别人脸。`;
+    summary.textContent = `已选 ${ids.length} 张照片，预计 ${files.length} 个文件。\n目标：${name.value ? state.settings.library + "\\" + name.value : "请先选择或新建活动"}\n从来源复制，源文件保留；导入后自动识别当前活动人物，不确定的保留在待分类，多人照片归入合照。`;
     submit.disabled = !name.value;
   };
   name.onchange = update;

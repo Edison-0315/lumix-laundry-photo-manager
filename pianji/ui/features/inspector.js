@@ -14,8 +14,11 @@ import { preview, invalidateLibraryPreviews } from "../previews.js";
 import { openViewer, updatePhotoThumbnail } from "../gallery.js";
 import { setSidebarScene } from "../sidebar-motion.js";
 import { confirmAction } from "../core/modal.js";
+import { photoIdentitiesSection } from './identities.js';
+import {feedbackChange} from '../feedback-motion.js';
+import {createExportVersions} from './export-versions.js';
 
-export function createInspector({ refresh, start }) {
+export function createInspector({ refresh, start, editTasks }) {
   let inspectorRevision = 0;
   const safe =
     (fn) =>
@@ -55,6 +58,7 @@ export function createInspector({ refresh, start }) {
         el("small", "", "单击选择 · 双击查看大图\n拖动可批量选择"),
       );
       box.append(empty);
+      feedbackChange(box,'empty',{axis:'x'});
       return;
     }
     const thumb = el("div", "large-thumb"),
@@ -131,16 +135,25 @@ export function createInspector({ refresh, start }) {
         if (rev === inspectorRevision) fillDetails({});
       });
     if (state.view === "library") {
+      add('来源活动',state.activities.find(a=>a.id===p.activity_id)?.name||'活动');
       add(
         "人物",
         state.people.find((person) => person.id === p.person_id)?.name ||
           "待分类",
       );
       add("修图阶段", p.edited ? "已修原片" : "选出原片");
+      if (p.edited) {
+        const kinds = new Set(assets(p).map(a => a.kind));
+        const count = assets(p).filter(a => a.kind === 'export').length;
+        add('修图状态', [count ? '已完成成片' : '待收取成片', kinds.has('xmp') ? '有 XMP' : '', kinds.has('work') ? '有工程' : '', count > 1 ? count + ' 个成片版本' : ''].filter(Boolean).join(' · '));
+      }
       if (p.opened_at)
         add("PS请求", p.opened_at.slice(0, 16).replace("T", " "));
     }
     box.append(dl);
+    if(state.view==='library'){
+      const identities=photoIdentitiesSection(p,refresh);if(identities)box.append(identities);
+    }
     if (p.error || p.missing)
       box.append(
         el(
@@ -150,6 +163,28 @@ export function createInspector({ refresh, start }) {
         ),
       );
     if (state.view === "library") {
+      if (editTasks && window.pywebview?.api?.get_edit_task) {
+        const active = state.editTask?.photo_id === p.id;
+        const count = active ? 1 : editTasks.inspectorTargets(p).length;
+        const repairLabel = active ? '继续修图' : count > 1 ? `按队列修图 (${count})` : p.edited ? '再次修图' : '开始修图';
+        const repair = button(repairLabel, safe(() => active ? editTasks.continueEditing() : editTasks.startFromInspector(p)), 'primary wide');
+        repair.disabled = state.busy || Boolean(state.editTask && !active) || p.missing;
+        box.append(el('h3', '', '修图与收取'), repair, el('p', 'small muted', '开始后归入已修原片；导出至指定目录，应用自动收取成片。'));
+        if(window.pywebview?.api?.get_edit_export_directory){
+          const folder=el('p','small muted','正在读取活动导出目录…');box.append(folder);
+          const showFolder=result=>{if(rev===inspectorRevision){folder.textContent=result?.path?`活动导出目录：${result.path}${result.valid===false?'（不可用，请更换）':''}`:'首次修图时选择导出目录，此活动后续自动沿用。';folder.title=result?.path||''}};
+          api('get_edit_export_directory',p.activity_id).then(showFolder).catch(()=>{if(rev===inspectorRevision)folder.textContent='活动导出目录暂不可用，请重新选择。'});
+          const change=button('更换活动导出目录',safe(async()=>{const result=await api('choose_edit_export_directory',p.activity_id);if(rev===inspectorRevision&&result)showFolder(result);if(result&&state.editTask)await editTasks.poll()}),'outline wide');
+          change.disabled=state.busy;box.append(change);
+        }
+        if (active) box.append(button('结束本次修图', () => editTasks.finish(), 'wide'));
+        box.append(button('打开原片位置', safe(() => api('open_photo_location', p.id, 'original')), 'outline wide'));
+        if (p.edited) box.append(button('打开已修原片位置', safe(() => api('open_photo_location', p.id, 'edited')), 'wide'));
+        if (p.primary_export_id) {
+          box.append(button('预览成片', () => openViewer(p.id, thumb, true), 'wide'));
+        }
+        box.append(el('div', 'divider'));
+      }
       if (state.stage !== "exports") {
         box.append(el("h3", "", "Photoshop"));
         const options = el("div", "format-options");
@@ -174,67 +209,21 @@ export function createInspector({ refresh, start }) {
           safe(async () => {
             await api("open_photoshop", p.id, state.psFormat);
             invalidateLibraryPreviews();
-            toast("已请求Photoshop打开；修完后请手动标记");
+            toast("已请求 Photoshop 打开");
             await refresh();
           }),
           "primary wide",
         );
         ps.disabled = state.busy;
-        box.append(ps, el("p", "small muted", "打开不会自动标记已修。"));
+        box.append(ps, el("p", "small muted", "仅打开文件；使用上方“开始修图”可自动管理阶段与导出。"));
       }
-      box.append(el("div", "divider"), el("h3", "", "关联成片"));
-      box.append(
-        button(
-          "选择导出图片并关联",
-          safe(() => start("choose_and_link_export", p.id)),
-          "outline wide",
-        ),
-      );
-      const exports = assets(p).filter((a) => a.kind === "export");
-      if (exports.length) {
-        box.append(
-          button(
-            "打开成片文件夹",
-            safe(() => api("open_export_folder", p.id)),
-            "wide",
-          ),
-        );
-        for (const a of exports) {
-          const row = el("div", "export-version");
-          row.append(
-            el("div", "", a.path.split(/[\\/]/).pop()),
-            el(
-              "div",
-              "small muted",
-              a.id === p.primary_export_id ? "当前封面" : "导出版本",
-            ),
-          );
-          if (a.id !== p.primary_export_id)
-            row.append(
-              button(
-                "设为封面",
-                safe(async () => {
-                  await api("set_export_cover", p.id, a.id);
-                  invalidateLibraryPreviews();
-                  await refresh();
-                }),
-              ),
-            );
-          row.append(
-            button("解除此版本关联", () =>
-              confirmAction(
-                "解除成片关联",
-                "此版本不再显示为成片，复制文件移入照片库内的“取消关联保留”目录；原片和修图阶段保留。",
-                () => start("unlink_export", p.id, a.id),
-              ),
-            ),
-          );
-          box.append(row);
-        }
-      } else
-        box.append(
-          el("p", "small muted", "选一张修好后导出的图片，保留原片关联。"),
-        );
+      box.append(el("div", "divider"));
+      const mark = button('标记为成片', safe(() => start('set_finished', [p.id], true)), 'outline wide');
+      mark.disabled = state.busy || p.missing || Boolean(p.primary_export_id) || !assets(p).some(a => a.kind === 'jpeg') ||
+        state.editTask?.photo_id === p.id || Boolean(state.editTask?.queue?.remaining_ids?.includes(p.id));
+      mark.title = assets(p).some(a => a.kind === 'jpeg') ? '只将当前查看照片的 JPEG 标记为成片' : 'RAW 原片需先修图导出，才能作为成片';
+      box.append(mark);
+      box.append(createExportVersions(p,{refresh,start}));
       if (p.missing)
         box.append(
           button(
@@ -260,6 +249,7 @@ export function createInspector({ refresh, start }) {
     details.append(el("summary", "muted small", "文件位置"));
     for (const a of assets(p)) details.append(el("p", "path", a.path));
     box.append(el("div", "divider"), details);
+    feedbackChange(box,state.view+':'+p.id+':'+state.stage,{axis:'x'});
     try {
       const result = await preview(
         p,

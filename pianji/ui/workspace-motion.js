@@ -1,4 +1,4 @@
-import {$} from './store.js';
+import {$,state} from './store.js';
 import {reducedMotion} from './motion.js';
 let active=null,serial=0,applying=false;
 const enabled=()=>typeof document.startViewTransition==='function'&&!reducedMotion()&&document.body.dataset.inputMode!=='keyboard';
@@ -11,12 +11,12 @@ function currentFolder(identity){return [...document.querySelectorAll('.folder-c
 function transition(source,change,destination){
   stopWorkspaceTransition();
   if(!enabled()||!source?.isConnected||!source.getClientRects().length){change();return Promise.resolve()}
-  const ticket=serial,marked=new Set();let changed=false;
+  const ticket=serial,navigation=state.navigationRevision,marked=new Set();let changed=false;
   const clear=()=>{for(const node of marked)if(node.dataset.transitionTicket===String(ticket)){node.style.removeProperty('view-transition-name');delete node.dataset.transitionTicket}};
   const mark=(node,name='folder-surface')=>{if(node?.isConnected){node.style.viewTransitionName=name;node.dataset.transitionTicket=ticket;marked.add(node)}};
   mark(source);mark($('footer'),'workspace-controls');
   const update=()=>{
-    if(ticket!==serial)return;
+    if(ticket!==serial||navigation!==state.navigationRevision)return;
     clear();applying=true;
     try{changed=true;change();mark(destination());mark($('footer'),'workspace-controls')}finally{applying=false}
   };

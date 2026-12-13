@@ -22,3 +22,18 @@ export function setThumbnailSize(value) {
     thumbnail_size: state.thumbSize,
   }).catch(error), 500);
 }
+
+/** Own Ctrl+wheel only inside the grid; native controls retain their wheel semantics. */
+export function setupThumbnailWheel() {
+  const grid = $('#gallery');
+  if (grid.dataset.thumbnailWheel === 'ready') return;
+  grid.dataset.thumbnailWheel = 'ready';
+  grid.addEventListener('wheel', event => {
+    if (!event.ctrlKey || event.defaultPrevented || $('#viewer')?.open ||
+        event.target.closest('input,textarea,select,button,[contenteditable],dialog,[role="slider"],[role="spinbutton"],[role="combobox"]')) return;
+    const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? grid.clientHeight : 1);
+    if (!pixels) return;
+    event.preventDefault();
+    setThumbnailSize(state.thumbSize - pixels / 6);
+  }, {passive: false});
+}

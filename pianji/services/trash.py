@@ -8,6 +8,9 @@ from ..fileops import digest
 
 def trash_photos(library, ids, cancel=lambda: False, progress=lambda n, t, m: None):
     def apply(photo):
+        from .edit_tasks import assert_photo_not_active
+
+        assert_photo_not_active(library, photo["id"])
         changes = []
         sql = []
         locations = []

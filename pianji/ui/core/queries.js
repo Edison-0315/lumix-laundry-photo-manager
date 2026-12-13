@@ -6,13 +6,17 @@ export function createQueries(state) {
   function basePhotos() {
     return state.view === "sd"
       ? state.sourcePhotos
-      : state.photos.filter((p) => p.activity_id === state.activity);
+      : state.photos.filter((p) =>
+          (!state.identityId || p.identity_ids?.includes(state.identityId)) &&
+          (state.identityId || state.libraryScope === 'all' || state.libraryScope === 'identities'
+            ? !state.activity || p.activity_id === state.activity
+            : p.activity_id === state.activity));
   }
   function sourceDirs(p) {
     return p.relative_dirs || [p.relative_dir || ""];
   }
-  function visible(ignoreSelection = false) {
-    return basePhotos().filter(
+  function scopedPhotos(ignoreSelection = false) {
+    const rows = basePhotos().filter(
       (p) =>
         (state.view !== "sd" ||
           state.sourceFolder === "*" ||
@@ -29,12 +33,40 @@ export function createQueries(state) {
           (state.stage === "exports" && p.primary_export_id)) &&
         (state.date === "all" ||
           (p.captured_at?.slice(0, 10) || "unknown") === state.date) &&
+        ratingMatches(p) &&
         (ignoreSelection || !state.onlySelected || selected().has(p.id)),
     );
+    // Sort a derived array: never reorder the catalog or the source scan.
+    if (state.view === 'library' && state.libraryScope === 'all')
+      rows.sort((a,b) => (b.captured_at || '').localeCompare(a.captured_at || '') || a.id.localeCompare(b.id));
+    return rows;
+  }
+  function ratingMatches(p) {
+    const filter = state.ratingFilter || 'all', rating = p.rating || 0;
+    if (filter === 'all') return true;
+    if (filter === 'unrated') return rating === 0;
+    const [kind, value] = filter.split(':');
+    return kind === 'exact' ? rating === Number(value) : rating >= Number(value);
+  }
+  function visibleStacks(ignoreSelection = false) {
+    const rows = scopedPhotos(ignoreSelection), ids = new Set(rows.map(p => p.id));
+    return state.reviewStacks.map(group => {
+      const member_ids = group.member_ids.filter(id => ids.has(id));
+      return {...group, member_ids, cover_id: member_ids.includes(group.cover_id) ? group.cover_id : member_ids[0]};
+    }).filter(group => group.member_ids.length);
+  }
+  function visible(ignoreSelection = false) {
+    const rows = scopedPhotos(ignoreSelection);
+    if (!state.stackId) return rows;
+    const group = visibleStacks(ignoreSelection).find(g => g.id === state.stackId);
+    // Stale history/filter references must never strand an otherwise valid scope.
+    return group ? rows.filter(p => group.member_ids.includes(p.id)) : rows;
   }
   function libraryFolderMode() {
     return (
       state.view === "library" &&
+      state.libraryScope !== 'all' &&
+      !state.identityId &&
       state.browse === "folders" &&
       state.person === "all"
     );
@@ -42,6 +74,11 @@ export function createQueries(state) {
   function libraryFolders() {
     if (!libraryFolderMode()) return [];
     const rows = visible(true);
+    if(state.libraryScope==='identities')return state.identities.map(identity=>{
+      const items=rows.filter(p=>p.identity_ids?.includes(identity.id));
+      const cover=items.find(p=>p.id===identity.cover_photo_id);
+      return {key:identity.id,label:identity.name,kind:'identity',identity:identity.id,count:items.length,examples:(cover?[cover,...items.filter(p=>p!==cover)]:items).slice(0,3)};
+    });
     if (state.person === "all")
       return state.people.map((p) => {
         const items = rows.filter((row) => row.person_id === p.id);
@@ -100,6 +137,7 @@ export function createQueries(state) {
     state.current = null;
     state.lastOperation = null;
     state.onlySelected = false;
+    state.stackId = null;
   }
   function current() {
     return visible().find((p) => p.id === state.current);
@@ -112,6 +150,8 @@ export function createQueries(state) {
     basePhotos,
     sourceDirs,
     visible,
+    scopedPhotos,
+    visibleStacks,
     libraryFolderMode,
     libraryFolders,
     folderPaths,

@@ -5,6 +5,7 @@ import { modal, field, confirmAction } from "../core/modal.js";
 export async function settingsDialog(refresh) {
   const settings = await api("get_settings");
   const m = modal("设置");
+  m.content.append(el("p", "small muted", "LUMIX 洗衣机管理器 · v0.15.0"));
   const path = field(m.content, "Photoshop 程序路径", settings.photoshop || "");
   path.placeholder = "例如 C:\\Program Files\\Adobe\\…\\Photoshop.exe";
   m.content.append(
@@ -22,7 +23,7 @@ export async function settingsDialog(refresh) {
     ),
   );
   m.content.append(
-    el("p", "", "可手动填写自定义位置；打开照片后仍需手动标记已修。"),
+    el("p", "", "可手动填写自定义位置；使用“开始修图”选择导出目录，应用自动归档已修原片并收取成片。"),
   );
   m.content.append(
     el(

@@ -1,0 +1,2 @@
+/* Error/retry must remain above the usable bitmap during full-pixel reads. */
+#viewer-status{z-index:1}

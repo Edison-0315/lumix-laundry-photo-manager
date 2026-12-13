@@ -1,6 +1,6 @@
 // One portable entry point; each suite owns and closes its browser/server.
 const {spawnSync}=require('node:child_process'),fs=require('node:fs'),path=require('node:path');
-const suites=['state_modules.cjs','task_controller.cjs','optics_v09.cjs',...fs.readdirSync(__dirname).filter(n=>/^ui_.*\.cjs$/.test(n)).sort()];
+const suites=['state_modules.cjs','culling_queries.cjs','task_controller.cjs','optics_v09.cjs',...fs.readdirSync(__dirname).filter(n=>/^ui_.*\.cjs$/.test(n)).sort()];
 let failures=[];
 for(const name of suites){
  console.log('\n--- '+name+' ---');

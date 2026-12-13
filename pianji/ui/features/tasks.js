@@ -6,7 +6,7 @@ import { clearChoices } from "../choice-list.js";
 import { remember, clearHistory } from "../navigation.js";
 import { resultDialog } from "./result-dialog.js";
 
-export function createTaskController({ refresh, renderInspector }) {
+export function createTaskController({ refresh, renderInspector, beforeSourceChange = async () => {} }) {
   let taskId = null,
     proposedSource = null;
   async function start(name, ...args) {
@@ -57,6 +57,8 @@ export function createTaskController({ refresh, renderInspector }) {
           if (name === "import_selected" && snap.result?.activity_id) {
             remember();
             state.activity = snap.result.activity_id;
+            state.identityId = null;
+              state.libraryScope = 'activity';
             state.view = "library";
             state.person = "all";
             state.stage = "all";
@@ -98,6 +100,7 @@ export function createTaskController({ refresh, renderInspector }) {
   }
   async function scanSource() {
     if (state.busy) return;
+    await beforeSourceChange();
     const result = await api("choose_source");
     if (!result) return;
     proposedSource = result;

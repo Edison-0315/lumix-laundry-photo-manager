@@ -9,13 +9,15 @@ import {
   sourceDirs,
   resetLibrarySelection,
 } from "../store.js";
-import { remember } from "../navigation.js";
+import { remember, beginNavigation } from "../navigation.js";
 import { icon } from "../icons.js";
 import { choices, syncChoices } from "../choice-list.js";
 import { commandMenu } from "../context-menu.js";
 import { newActivityDialog } from "./import-dialogs.js";
 import { managePeopleDialog, deletePeopleDialog } from "./people-dialogs.js";
 import { deleteActivityDialog } from "./trash-dialogs.js";
+import {syncSidebar} from '../sidebar-motion.js';
+import {api} from '../api.js';
 
 export function createSidebar({ refresh, render, start }) {
   const safe =
@@ -32,8 +34,13 @@ export function createSidebar({ refresh, render, start }) {
     return b;
   }
   async function openActivity(id) {
+    if(state.view==='library'&&state.libraryScope==='activity'&&!state.identityId&&state.activity===id&&state.person==='all'&&state.stage==='all'&&state.browse==='folders'){beginNavigation();return;}
+    const navigation=beginNavigation(),library=state.settings.library;
+    const people=state.activity===id?state.people:state.allPeople.filter(p=>p.activity_id===id);
+    const nextPeople=people.length?people:await api('list_people',id);
+    if(navigation!==state.navigationRevision||library!==state.settings.library)return;
     if (
-      state.activity !== id ||
+      state.identityId || state.activity !== id ||
       state.view !== "library" ||
       state.person !== "all" ||
       state.stage !== "all" ||
@@ -41,28 +48,43 @@ export function createSidebar({ refresh, render, start }) {
     )
       remember();
     resetLibrarySelection();
+    state.identityId=null;
+    state.libraryScope='activity';
     state.activity = id;
     state.person = "all";
     state.stage = "all";
     state.browse = "folders";
     state.view = "library";
-    await refresh();
+    state.people=nextPeople;
+    render();
   }
-  function openPerson(id, returnFolder = null) {
+  async function openPerson(id, returnFolder = null) {
+    if(!returnFolder&&state.view==='library'&&state.libraryScope==='activity'&&!state.identityId&&state.person===id&&state.stage==='all'&&state.browse===(id==='all'?'folders':'photos')){beginNavigation();return;}
+    const navigation=beginNavigation(),library=state.settings.library;
+    let activity=state.activity,people=state.people;
+    if(!activity){
+      activity=state.activities[0]?.id||null;
+      const cached=state.allPeople.filter(p=>p.activity_id===activity);
+      people=cached.length?cached:activity?await api('list_people',activity):[];
+      if(navigation!==state.navigationRevision||library!==state.settings.library)return;
+    }
     const layout = id === "all" ? "folders" : "photos";
     if (
-      state.person !== id ||
+      state.libraryScope !== 'activity' || state.identityId || state.person !== id ||
       state.view !== "library" ||
       state.browse !== layout ||
       state.stage !== "all"
     )
       remember(returnFolder);
     resetLibrarySelection();
+    state.identityId=null;
+    state.libraryScope='activity';
     state.person = id;
     state.stage = "all";
     state.browse = layout;
     state.date = "all";
     state.view = "library";
+    state.activity=activity;state.people=people;
     render();
   }
   function openLibraryFolder(folder, returnFolder = null) {
@@ -73,11 +95,17 @@ export function createSidebar({ refresh, render, start }) {
       toast("请先创建或打开照片库");
       return;
     }
-    newActivityDialog(async (activity) => openActivity(activity.id));
+    newActivityDialog(async (activity) => {
+      await openActivity(activity.id);
+      await refresh();
+    });
   }
   function chooseFolder(path, returnFolder = null) {
+    beginNavigation();
     if (state.sourceFolder !== path) remember(returnFolder);
+    state.identityId=null;
     state.sourceFolder = path;
+    state.stackId = null;
     state.date = "all";
     state.onlySelected = false;
     state.current = null;
@@ -128,6 +156,7 @@ export function createSidebar({ refresh, render, start }) {
     }
   }
   function sidebarMenu(e) {
+    if(e.defaultPrevented)return;
     const node = e.target.closest("[data-person],[data-activity]"),
       personArea = e.target.closest("#people-section");
     if (!node && !personArea && !e.target.closest("#activities-section"))
@@ -195,6 +224,7 @@ export function createSidebar({ refresh, render, start }) {
   }
   document.addEventListener("contextmenu", sidebarMenu);
   document.addEventListener("keydown", (e) => {
+    if(e.defaultPrevented)return;
     if (
       (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) &&
       e.target.closest("#people-section,#activities-section")
@@ -212,7 +242,7 @@ export function createSidebar({ refresh, render, start }) {
     const isSD = state.view === "sd";
     $("#activities").replaceChildren(
       ...state.activities.map((a) => {
-        const b = sideButton(a.name, a.id === state.activity, () =>
+        const b = sideButton(a.name, state.libraryScope !== 'all' && !state.identityId && a.id === state.activity, () =>
           openActivity(a.id),
         );
         b.firstElementChild.replaceWith(icon("calendar"));
@@ -220,18 +250,13 @@ export function createSidebar({ refresh, render, start }) {
         return b;
       }),
     );
-    $("#people-all").classList.toggle("active", state.person === "all");
-    $("#people-body").hidden = state.peopleCollapsed;
-    $("#people-body").inert = state.peopleCollapsed;
-    $("#people-collapse").setAttribute(
-      "aria-expanded",
-      String(!state.peopleCollapsed),
-    );
+    $("#people-all").classList.toggle("active", state.libraryScope === 'activity' && !state.identityId && state.person === "all");
+    syncPeopleDisclosure();
     $("#people").replaceChildren(
       ...state.people.map((p) => {
         const b = sideButton(
           p.name,
-          state.person === p.id,
+          state.libraryScope !== 'all' && !state.identityId && state.person === p.id,
           () => openPerson(p.id),
           state.photos.filter(
             (row) =>
@@ -279,9 +304,16 @@ export function createSidebar({ refresh, render, start }) {
   }
   $("#new-activity").onclick = safe(createActivity);
   $("#people-all").onclick = () => openPerson("all");
+  function syncPeopleDisclosure(animate=false){
+    const body=$('#people-body');
+    body.classList.toggle('people-disclosure-motion',animate);
+    body.hidden=state.peopleCollapsed;body.inert=state.peopleCollapsed;
+    $('#people-collapse').setAttribute('aria-expanded',String(!state.peopleCollapsed));
+  }
   $("#people-collapse").onclick = () => {
     state.peopleCollapsed = !state.peopleCollapsed;
-    render();
+    syncPeopleDisclosure(true);
+    syncSidebar();
   };
   return { renderNavigation, chooseFolder, openLibraryFolder };
 }

@@ -119,6 +119,7 @@ footer{min-height:66px;flex-wrap:wrap;row-gap:8px}#selection-count{font-variant-
 .lens-surface>.lens-backdrop::after{content:'';position:absolute;inset:0;pointer-events:none;border-radius:inherit;border:1px solid #ffffff24;background:linear-gradient(120deg,#ffffff10,transparent 42%)}
 .lens-surface>:not(.lens-backdrop){position:relative;z-index:1}
 main{position:relative;--floating-footer-height:66px}
+#workspace-dissolve{position:absolute;inset:0;z-index:13;background:var(--bg);opacity:0;pointer-events:none}
 main>footer{position:absolute;left:16px;right:16px;bottom:16px;z-index:12;padding:12px 16px;border:1px solid #ffffff26;border-radius:20px;background:transparent;backdrop-filter:none;box-shadow:0 12px 36px #0006;min-height:66px;gap:12px}
 main>footer.has-selection{border-color:#e6c18b65}
 main>footer>.lens-backdrop{background:linear-gradient(145deg,#ffffff13,#ffffff02 40%,#08090c25),#191b219e}

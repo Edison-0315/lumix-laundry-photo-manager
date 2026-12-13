@@ -11,6 +11,11 @@ export function deletePeopleDialog(ids, start) {
   );
 }
 export function assignDialog(ids, start, refresh) {
+  if(!ids.length)return;
+  const photos=ids.map(id=>state.photos.find(p=>p.id===id));
+  if(!state.activity||photos.some(p=>!p||p.activity_id!==state.activity)||!state.people.length){
+    toast('请先筛选单一活动，再调整该活动照片的人物');return;
+  }
   const m = modal("调整人物");
   m.content.append(
     el("p", "", `将 ${ids.length} 张照片及关联文件整理到所选人物文件夹。`),

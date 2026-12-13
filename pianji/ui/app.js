@@ -1,43 +1,103 @@
 /** Composition root: module wiring and initial application load only. */
 import { ready, api } from "./api.js";
-import { state, $, visible, error } from "./store.js";
+import { state, $, visible, error, toast } from "./store.js";
 import { setupChrome } from "./chrome-motion.js";
 import { leaveWorkspaceFolder } from "./workspace-motion.js";
 import { createTaskController } from "./features/tasks.js";
 import { createInspector } from "./features/inspector.js";
 import { createSidebar } from "./features/sidebar.js";
 import { setupWorkspace } from "./features/workspace.js";
+import { createEditTaskController } from "./features/edit-task.js";
+import { createCullingController } from "./features/culling.js";
+import { setupCompare } from "./features/compare.js";
+import { syncSelection, restoreGalleryScroll } from "./gallery.js";
+import { onBeforeLibraryChange } from "./library-manager.js";
+import { createIdentitiesController } from "./features/identities.js";
+import { createAllPhotosController } from "./features/all-photos.js";
 
 setupChrome();
 const tasks = createTaskController({
   refresh,
   renderInspector: () => renderInspector(),
+  beforeSourceChange: () => culling.beforeSourceChange(),
 });
-const renderInspector = createInspector({ refresh, start: tasks.start });
+const editTasks = createEditTaskController({refresh, render: () => render(), closeCompare: () => compare.close()});
+const identities = createIdentitiesController({refresh, render: () => render()});
+const allPhotos = createAllPhotosController({refresh,render:()=>render()});
+const renderInspector = createInspector({ refresh, start: tasks.start, editTasks });
+const culling = createCullingController({refresh, render: () => render(), renderInspector});
+onBeforeLibraryChange(culling.beforeLibraryChange);
+const compare = setupCompare({rate:culling.rate, selectionChanged:()=>{syncSelection();renderInspector()},closed:()=>render()});
 const sidebar = createSidebar({
   refresh,
   render: () => render(),
   start: tasks.start,
 });
-const render = setupWorkspace({ refresh, renderInspector, ...tasks, sidebar });
+const render = setupWorkspace({ refresh, renderInspector, ...tasks, sidebar, editTasks, culling, compare, identities, allPhotos });
 
+let refreshRevision = 0;
 async function refresh(options = null) {
-  state.settings = await api("get_settings");
+  if(options?.navigationOnly){
+    const draw=()=>{render();if(options.scroll!==undefined)restoreGalleryScroll(options.scroll)};
+    return options.folderReturn?leaveWorkspaceFolder(options.folderReturn,draw):draw();
+  }
+  const ticket = ++refreshRevision, navigation = state.navigationRevision, view = state.view;
+  let library = state.settings.library, activity = state.activity, identity = state.identityId;
+  const libraryScope = state.libraryScope;
+  let retryQueued=false;
+  const isCurrent = () => {
+    // Cached navigation must not discard a concurrent import/edit-task refresh.
+    // Re-read in the latest scope; never publish the obsolete scope's results.
+    if(ticket===refreshRevision&&library===state.settings.library&&navigation!==state.navigationRevision&&!retryQueued){
+      retryQueued=true;queueMicrotask(()=>{if(ticket===refreshRevision&&library===state.settings.library)refresh().catch(error)});
+    }
+    return ticket === refreshRevision && navigation === state.navigationRevision &&
+    library === state.settings.library && view === state.view &&
+    activity === state.activity && identity === state.identityId && libraryScope === state.libraryScope;
+  };
+  const settings = await api("get_settings");
+  if (!isCurrent()) return;
+  state.settings = settings;
+  library = settings.library;
+  await editTasks.syncLibrary();
+  if (!isCurrent()) return;
   if (state.settings.library_available) {
-    state.activities = await api("list_activities");
-    if (!state.activities.some((a) => a.id === state.activity))
-      state.activity = state.activities[0]?.id || null;
-    state.people = state.activity
-      ? await api("list_people", state.activity)
+    const activities = await api("list_activities");
+    if (!isCurrent()) return;
+    await identities.sync(isCurrent);
+    if (!isCurrent()) return;
+    const identityMissing = identity && !state.identities.some(i => i.id === identity);
+    const nextIdentity = identityMissing ? null : identity;
+    const nextActivity = libraryScope === 'identities' ? null : libraryScope === 'all' ? (activities.some(a=>a.id===activity)?activity:null)
+      : nextIdentity && activity === null ? null
+      : activities.some(a => a.id === activity) ? activity : activities[0]?.id || null;
+    const people = nextActivity
+      ? await api("list_people", nextActivity)
       : [];
-    state.photos = await api("list_photos", {});
+    if (!isCurrent()) return;
+    const allPeople = libraryScope === 'all' ? await allPhotos.syncPeople(activities,true) : [];
+    if (!isCurrent()) return;
+    const photos = await api("list_photos", {});
+    if (!isCurrent()) return;
+    // Publish this scope's data together. No old request can normalize a newer
+    // person, selection, activity or identity after an awaited bridge read.
+    state.activities = activities;
+    state.activity = activity = nextActivity;
+    state.identityId = identity = nextIdentity;
+    state.people = people;
+    state.allPeople = allPeople;
+    state.photos = photos;
+    if (identityMissing) {
+      state.person = 'all'; state.browse = libraryScope === 'all' ? 'photos' : 'folders';
+      toast(libraryScope === 'all' ? '人物身份已不存在，已返回所有照片' : '人物身份已不存在，已返回活动');
+    }
     if (
       state.person !== "all" &&
-      !state.people.some((p) => p.id === state.person)
+      !(libraryScope === 'all' ? allPeople : people).some((p) => p.id === state.person)
     ) {
       state.person = "all";
       state.stage = "all";
-      state.browse = "folders";
+      state.browse = libraryScope === 'all' ? 'photos' : "folders";
     }
     const context =
       state.view === "library"
@@ -47,13 +107,21 @@ async function refresh(options = null) {
     for (const id of state.selected.library)
       if (!valid.has(id)) state.selected.library.delete(id);
   } else {
+    await identities.sync(isCurrent);
+    if (!isCurrent()) return;
     state.activities = [];
     state.people = [];
+    state.allPeople = [];
     state.photos = [];
+    state.identityId = identity = null;
   }
+  await culling.sync();
+  if (!isCurrent()) return;
   const draw = () => {
+    if (!isCurrent()) return;
     render();
-    if (options?.scroll !== undefined) $("#gallery").scrollTop = options.scroll;
+    editTasks.renderStatus();
+    if (options?.scroll !== undefined) restoreGalleryScroll(options.scroll);
   };
   if (options?.folderReturn)
     return leaveWorkspaceFolder(options.folderReturn, draw);
@@ -65,5 +133,6 @@ ready()
     state.thumbSize = state.settings.thumbnail_size || 240;
     $("#thumb-size").value = state.thumbSize;
     await refresh();
+    await editTasks.initialise();
   })
   .catch(error);

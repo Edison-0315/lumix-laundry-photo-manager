@@ -1,0 +1,39 @@
+/* Photograph pixels stay clear; translucent chrome sits above the comparison. */
+#compare {width:calc(100vw - 32px);height:calc(100dvh - 32px);max-width:1600px;max-height:none;padding:0;border:1px solid rgba(255,255,255,.15);border-radius:18px;background:#14161a;color:var(--text,#eceef3);overflow:hidden;box-shadow:0 22px 80px #0009}
+#compare[open] {display:flex;flex-direction:column}
+#compare::backdrop {background:#080a0dd9;backdrop-filter:blur(12px)}
+.compare-toolbar {display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 14px;background:rgba(34,37,43,.9);backdrop-filter:blur(24px);flex:none}
+.compare-toolbar strong {font-size:14px;white-space:nowrap;margin-right:4px}
+.compare-toolbar button,.compare-toolbar select {min-height:34px;padding:6px 10px;font-size:12px;white-space:nowrap}
+.compare-sync {display:flex;align-items:center;gap:5px;font-size:12px;white-space:nowrap}
+#compare-close {margin-left:auto}
+.compare-grid {flex:1;min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:8px}
+.compare-grid[data-mode="4"] {grid-template-rows:repeat(2,minmax(0,1fr))}
+.compare-panel {min-width:0;min-height:0;display:flex;flex-direction:column;border:2px solid transparent;border-radius:9px;overflow:hidden;background:#0b0d10}
+.compare-panel.active {border-color:var(--accent,#a7c7f7)}
+.compare-panel-head {display:flex;align-items:center;gap:8px;min-height:34px;padding:5px 8px;background:#202329;font-size:12px}
+.compare-name {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:1}
+.compare-rating {color:#e8c16a;white-space:nowrap;font-size:11px}
+.compare-picked {color:#bdd6fb;white-space:nowrap;font-size:11px}
+.compare-zoom {font-variant-numeric:tabular-nums;min-width:3.2em;text-align:right;white-space:nowrap;font-size:11px}
+.compare-canvas {flex:1;min-height:0;position:relative;display:grid;place-items:center;overflow:hidden;touch-action:none;cursor:grab;outline-offset:-4px}
+.compare-canvas.panning {cursor:grabbing}
+.compare-canvas img {position:absolute;max-width:none;max-height:none;user-select:none;pointer-events:none;transform-origin:center;transition:none}
+.compare-canvas img[hidden] {display:none}
+.compare-status {max-width:90%;overflow-wrap:anywhere;text-align:center;font-size:12px;color:#bbc0c9;z-index:1}
+.compare-retry {position:absolute;bottom:20px;z-index:2}
+.compare-footer {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 16px;flex:none;min-height:32px}
+.compare-message {font-size:12px;color:#f4aaa1;overflow-wrap:anywhere}
+@media(max-width:1100px) {.compare-toolbar {gap:6px;padding:8px 10px}.compare-toolbar button,.compare-toolbar select {padding:5px 8px}.compare-sync {font-size:11px}.compare-footer {padding:7px 12px}}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more) {#compare::backdrop {background:#080a0d;backdrop-filter:none}.compare-toolbar {background:#24272d;backdrop-filter:none}}
+@media(forced-colors:active) {#compare,.compare-panel,.compare-panel.active {border:2px solid CanvasText}.compare-panel.active {border-color:Highlight}.compare-toolbar,.compare-panel-head {background:Canvas}.compare-status,.compare-rating,.compare-picked {color:CanvasText}}
+
+/* Override the application's full-width form controls only inside this toolbar. */
+#compare .compare-toolbar select {width:auto;margin:0;flex:0 0 auto;max-width:160px}
+#compare .compare-toolbar label {display:flex;margin:0;flex:0 0 auto}
+#compare .compare-toolbar input[type=checkbox] {width:auto;margin:0}
+#compare .compare-rating {display:flex;align-items:center;gap:0}
+#compare .compare-rating button {width:22px;min-height:28px;padding:3px;gap:0;border:0}
+#compare .compare-rating svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}
+#compare .compare-rating button.rated svg {fill:currentColor}
+#compare .compare-rating button:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}

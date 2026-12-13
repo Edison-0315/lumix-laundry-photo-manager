@@ -14,6 +14,7 @@ def import_groups(
     formats="both",
     cancel=lambda: False,
     progress=lambda n, t, m: None,
+    review_state=None,
 ):
     with library.lock:
         library._ready()
@@ -31,6 +32,8 @@ def import_groups(
             "cancelled": False,
             "activity_id": act["id"],
         }
+        review_mapping = {}
+        review_verified = []
         for n, g in enumerate(groups):
             if cancel():
                 report["cancelled"] = True
@@ -84,6 +87,10 @@ def import_groups(
                         report["updated"].append(existing["id"])
                     else:
                         report["skipped"] += 1
+                    from ..source_reviews import identity
+                    if review_state and review_state.get('keys', {}).get(g.id) == identity(companions):
+                        review_verified.append(g.id)
+                    review_mapping[g.id] = existing['id']
                     continue
                 if library.catalog.rows(
                     "SELECT id FROM photos WHERE activity_id=? AND signature=?",
@@ -121,10 +128,16 @@ def import_groups(
                 sql += library._import_member_sql(act["id"], ident, assets)
                 library.journal.execute("import", changes, sql, {"photo_id": ident})
                 report["imported"].append(ident)
+                from ..source_reviews import identity
+                if review_state and review_state.get('keys', {}).get(g.id) == identity(companions):
+                    review_verified.append(g.id)
+                review_mapping[g.id] = ident
             except Exception as e:
                 report["errors"].append({"name": g.stem, "message": str(e)})
             finally:
                 progress(n + 1, len(groups), "复制并校验照片")
+        from ..catalog_review import import_metadata
+        import_metadata(library, groups, review_mapping, {**(review_state or {}), 'verified': review_verified})
         return report
 
 

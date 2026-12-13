@@ -9,6 +9,8 @@
 #gallery {
   grid-template-columns: repeat(auto-fill, minmax(0, min(var(--thumb-size), 100%)));
   scrollbar-gutter: stable;
+  /* Size changes must not let the browser choose a new row as a scroll anchor. */
+  overflow-anchor: none;
 }
 
 /* Folder artwork scales as a whole instead of remaining a fixed-height strip. */
@@ -63,3 +65,6 @@
   text-align: left;
   margin-top: 7px;
 }
+
+/* Localize card layout/style invalidation while the next batch is appended. */
+.photo { contain: layout style; }

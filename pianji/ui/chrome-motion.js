@@ -1,11 +1,19 @@
 import {$,selected,state} from './store.js';
 import {attachGlass} from './glass.js';
 import {spring,reducedMotion} from './motion.js';
-import {setupSidebar,syncSidebar} from './sidebar-motion.js';
-let indicator,slide,seen=false,input='pointer',lastWidth=0,lastView,viewAnimation;
+import {setupSidebar,syncSidebar,syncSidebarDetails} from './sidebar-motion.js';
+import {choices,folderScope} from './choice-list.js';
+let indicator,slide,seen=false,input='pointer',lastWidth=0,lastView,viewAnimation,viewHost;
+const toolSurfaces=new WeakMap();
+export function attachToolGlass(host){
+  if(!host||toolSurfaces.has(host))return;
+  host.classList.add('workspace-tools');
+  toolSurfaces.set(host,attachGlass(host,{radius:18,strength:12,blur:14}));
+}
 export const spatialMotion=()=>input==='pointer'&&!reducedMotion();
 export function setupChrome(){
   setupSidebar();
+  attachToolGlass($('.toolbar'));
   attachGlass($('footer'),{radius:20,strength:14,blur:8});
   attachGlass($('#modal'),{radius:22,strength:16,blur:12});
   attachGlass($('.viewer-toolbar'),{radius:18,strength:12,blur:10});
@@ -22,10 +30,10 @@ export function setupChrome(){
 }
 export function syncChrome(resize=false){
   if(!indicator)return;
-  syncViewTransition();
+  if(!resize){syncViewTransition();syncSidebarDetails()}
   // A stage rail appearing/resizing must not snap an unrelated sidebar spring.
   syncSidebar();
-  $('footer').classList.toggle('has-selection',selected().size>0);
+  $('footer').classList.toggle('has-selection',selected().size+choices(folderScope()).size>0);
   const rail=$('#stage-tabs'),active=rail.querySelector('button.active');
   if(rail.hidden||!active||!active.offsetWidth){seen=false;return}
   const width=active.offsetWidth;
@@ -35,15 +43,22 @@ export function syncChrome(resize=false){
   seen=true;
 }
 function syncViewTransition(){
-  if(lastView===state.view)return;
-  const first=lastView===undefined;lastView=state.view;
-  const gallery=$('#gallery'),running=viewAnimation?.playState==='running';
-  const presentation=running?getComputedStyle(gallery):null;
-  const opacity=running?presentation.opacity:.78,transform=running?presentation.transform:'translateY(4px)';
+  const key=state.view==='sd'?'sd':state.libraryScope==='all'?'all-photos':state.libraryScope==='identities'?'identity-index':state.identityId?'identity:'+state.identityId:'library';
+  if(lastView===key)return;
+  const first=lastView===undefined,top=value=>value==='sd'?'sd':value==='all-photos'?'all-photos':'library',whole=top(key)!==top(lastView);lastView=key;
+  const host=whole?$('#workspace-dissolve'):$('#gallery'),running=viewAnimation?.playState==='running'&&viewHost===host;
+  const presentation=running?getComputedStyle(host):null;
   viewAnimation?.cancel();
-  if(first||reducedMotion()||input==='keyboard')return;
+  if(first||!whole&&(reducedMotion()||input==='keyboard'))return;
   const tokens=getComputedStyle(document.documentElement);
-  viewAnimation=gallery.animate([{opacity,transform},{opacity:1,transform:'translateY(0)'}],{
-    duration:parseFloat(tokens.getPropertyValue('--motion-layer'))||200,easing:tokens.getPropertyValue('--ease-fluid').trim(),
+  // Keep the photos and backdrop-filter surfaces out of a moving opacity group.
+  // A flat, non-interactive cover can dissolve over the live workspace instead.
+  const frames=whole?[{opacity:presentation?.opacity??.45},{opacity:0}]:[
+    {opacity:presentation?.opacity??.78,transform:presentation?.transform??'translateY(4px)'},
+    {opacity:1,transform:'translateY(0)'},
+  ];
+  viewAnimation=host.animate(frames,{
+    duration:whole?300:parseFloat(tokens.getPropertyValue('--motion-layer'))||200,easing:tokens.getPropertyValue('--ease-fluid').trim(),
   });
+  viewHost=host;
 }
