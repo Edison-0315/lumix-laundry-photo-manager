@@ -153,7 +153,7 @@ def add_photo_identity(library, photo_id, identity_id, box=None):
         ident = uid()
         with library.catalog.connect() as db:
             _identity(db, identity_id)
-            db.execute('INSERT INTO photo_faces VALUES(?,?,?,?,1,NULL,NULL)',
+            db.execute('INSERT INTO photo_faces(id,photo_id,box,identity_id,manual,embedding,confidence,ignored) VALUES(?,?,?,?,1,NULL,NULL,0)',
                        (ident, photo_id, json.dumps(box) if box else None, identity_id))
         return next(r for r in get_photo_faces(library, photo_id) if r['id'] == ident)
 
@@ -221,10 +221,11 @@ def record_detection(library, photo_id, result):
                 if ranked and ranked[0][1] >= .65 and (len(ranked)==1 or ranked[0][1]-ranked[1][1] >= .08):
                     identity = ranked[0][0]
             ident = row['id'] if row else uid()
+            ignored = int(row.get('ignored', 0)) if row else 0
             used.add(ident)
-            db.execute('INSERT OR REPLACE INTO photo_faces VALUES(?,?,?,?,?,?,?)',
+            db.execute('INSERT OR REPLACE INTO photo_faces(id,photo_id,box,identity_id,manual,embedding,confidence,ignored) VALUES(?,?,?,?,?,?,?,?)',
                        (ident, photo_id, json.dumps(box), identity, manual,
-                        json.dumps(vector.tolist()) if vector is not None else None, face.confidence))
+                        json.dumps(vector.tolist()) if vector is not None else None, face.confidence, ignored))
         # Unmatched manual instances remain even if the detector stops finding them.
         for row in old:
             if row['id'] not in used and not row['manual']:

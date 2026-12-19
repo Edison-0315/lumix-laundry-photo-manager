@@ -92,3 +92,12 @@
 .photo.photo-deferred.with-edit-status {
   contain-intrinsic-height: auto calc(var(--card-intrinsic-height) + var(--status-line) + var(--status-gap));
 }
+
+.photo .picture { position: relative; }
+.photo .quality-chip {
+  position: absolute; left: 7px; bottom: 7px; z-index: 2;
+  padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 550; line-height: 1.35;
+  backdrop-filter: blur(10px); pointer-events: none; border: 1px solid rgba(255,255,255,.18);
+}
+.photo .quality-chip.recommended { background: rgba(198,154,72,.84); color: #14120c; border-color: rgba(255,232,175,.5); }
+.photo .quality-chip.blurry { background: rgba(155,66,58,.84); color: #fff2f0; border-color: rgba(255,180,172,.35); }

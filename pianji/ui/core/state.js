@@ -29,6 +29,7 @@ export function createState() {
     stackId: null,
     stackMode: "flat",
     reviewStacks: [],
+    qualityMap: new Map(),
     savedReviewFilters: [],
     selected: { sd: new Set(), library: new Set() },
     anchor: { sd: null, library: null },

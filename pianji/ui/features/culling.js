@@ -33,6 +33,7 @@ export function createCullingController({ refresh, render, renderInspector }) {
       context = contexts.get(next) || {key:next, scan:state.view === 'sd' ? state.scanId : null, edits:new Map(), clock:0, groupClock:0, stacks:[], errors:[], syncing:null};
       context.epoch = epoch; context.syncing = null;
       contexts.set(next, context); state.reviewStacks = context.stacks; state.stackId = null;
+      state.qualityMap = new Map();
     }
     return context;
   }
@@ -215,7 +216,12 @@ export function createCullingController({ refresh, render, renderInspector }) {
         Object.assign(tracked, {label:snap.message || label, done:snap.done, total:snap.total});
         if (terminal.has(snap.status)) {
           job = null;
-          if (snap.result) applySnapshot(snap.result, ctx, clock, true, groupClock);
+          if (snap.result?.scores) {
+            for (const [pid, info] of Object.entries(snap.result.scores)) state.qualityMap.set(pid, info);
+            const rec = (snap.result.recommended_ids || []).length;
+            const blur = (snap.result.blurry_ids || []).length;
+            if (snap.status === 'succeeded') toast(`清晰度分析完成（共 ${snap.result.total || 0} 张${rec ? ` · 组内推荐 ${rec} 张` : ''}${blur ? ` · 疑似模糊 ${blur} 张` : ''}）`);
+          } else if (snap.result) applySnapshot(snap.result, ctx, clock, true, groupClock);
           if (snap.status === 'failed') ctx.loadError = snap.message || '候选组处理失败';
           draw(); return;
         }
@@ -228,6 +234,27 @@ export function createCullingController({ refresh, render, renderInspector }) {
     if (job || state.busy) return;
     const ctx = getContext(), result = await api('suggest_stacks', ctx.scan, ctx.scan ? null : state.activity);
     if (active(ctx)) watch(result.task_id, ctx, '建议候选组');
+  }
+  async function analyzeQuality() {
+    if (job || state.busy || !window.pywebview?.api?.analyze_burst_quality) return;
+    const ctx = getContext();
+    const list = visible();
+    if (!list.length) { toast('当前没有可分析的照片'); return; }
+    const ids = list.map(p => p.id);
+    const result = await api('analyze_burst_quality', ids, ctx.scan, ctx.stacks);
+    if (active(ctx)) watch(result.task_id, ctx, '分析清晰度');
+  }
+  function stepStack(delta) {
+    const groups = visibleStacks();
+    if (!state.stackId || groups.length < 2) return;
+    const idx = groups.findIndex(g => g.id === state.stackId);
+    if (idx < 0) return;
+    const next = groups[idx + delta];
+    if (!next) return;
+    beginNavigation();
+    state.stackId = next.id;
+    state.current = null;
+    render();
   }
   async function retry() {
     const ctx = getContext();
@@ -327,9 +354,11 @@ export function createCullingController({ refresh, render, renderInspector }) {
     add('compare-selected','比较所选',()=>{});
     const suggestButton=add('suggest-stacks','建议候选组',suggest);
     suggestButton.title='把相似连拍建议分为候选组，方便比较与评分；不会自动选中、移动或删除照片。可在“折叠候选组”中查看和调整。';
+    const qualityButton=add('analyze-quality','分析清晰度',analyzeQuality);
+    qualityButton.title='本地离线评估当前照片的眼部/主体清晰度，并标出候选组推荐与疑似模糊项；不会自动删除或淘汰照片。';
     add('cancel-review-task','取消',()=>job&&api('cancel_task',job.id));
     bar.append(selectControl('batch-rating','所选评分',[['','批量评分'],...Array.from({length:6},(_,n)=>[String(n),n?n+' 星':'清除评分'])],e=>{const value=e.target.value;e.target.value='';if(value!=='')safe(()=>rateSelection(Number(value)))()}));
-    add('merge-stack','合并为组',()=>editStack('merge'));add('remove-stack','移出所选',()=>editStack('remove'));add('cover-stack','设为封面',()=>editStack('cover'));add('dissolve-stack','解散候选组',()=>editStack('dissolve'));
+    add('merge-stack','合并为组',()=>editStack('merge'));add('stack-prev','上一组',()=>stepStack(-1));add('stack-next','下一组',()=>stepStack(1));add('remove-stack','移出所选',()=>editStack('remove'));add('cover-stack','设为封面',()=>editStack('cover'));add('dissolve-stack','解散候选组',()=>editStack('dissolve'));
     bar.append(selectControl('saved-review-filters','保存筛选',[['','加载筛选']],e=>{const filter=state.savedReviewFilters.find(f=>f.id===e.target.value);e.target.value='';if(filter)safe(()=>loadFilter(filter))()}));
     add('save-review-filter','保存筛选',saveFilter);add('manage-review-filters','管理筛选',manageFilters);
     const status=el('span','small muted');status.id='review-status';status.setAttribute('role','status');bar.append(status);
@@ -351,8 +380,17 @@ export function createCullingController({ refresh, render, renderInspector }) {
     $('#batch-rating').disabled=!count||state.busy||libraryChanging;$('#batch-rating').title=`只作用于当前可见的 ${count} 张已选照片`;
     $('#merge-stack').hidden=count<2;$('#merge-stack').disabled=state.busy;
     for(const id of ['remove-stack','cover-stack','dissolve-stack'])$('#'+id).hidden=!state.stackId;
+    const stacksNow=state.stackId?visibleStacks():[];
+    const stackIdx=state.stackId?stacksNow.findIndex(g=>g.id===state.stackId):-1;
+    $('#stack-prev').hidden=!state.stackId||stacksNow.length<2;
+    $('#stack-next').hidden=!state.stackId||stacksNow.length<2;
+    $('#stack-prev').disabled=stackIdx<=0||state.busy;
+    $('#stack-next').disabled=stackIdx<0||stackIdx>=stacksNow.length-1||state.busy;
     $('#remove-stack').disabled=!count||state.busy;$('#cover-stack').disabled=count!==1||state.busy;$('#dissolve-stack').disabled=state.busy;
-    $('#suggest-stacks').disabled=Boolean(job)||state.busy||libraryFolderMode();$('#cancel-review-task').hidden=!job;
+    $('#suggest-stacks').disabled=Boolean(job)||state.busy||libraryFolderMode();
+    $('#analyze-quality').hidden=!window.pywebview?.api?.analyze_burst_quality;
+    $('#analyze-quality').disabled=Boolean(job)||state.busy||libraryFolderMode();
+    $('#cancel-review-task').hidden=!job;
     const pending=[...ctx.edits.values()].filter(e=>e.promise).length,failed=[...ctx.edits.values()].filter(e=>e.error&&!e.promise).length;
     $('#review-status').textContent=[pending?`保存中 · ${pending} 张未保存`:failed?`${failed} 张评分未保存`:ctx.edits.size?'评分已保存':'',job?`${job.label}${job.total?' '+job.done+'/'+job.total:''}`:'',ctx.loadError||'',ctx.errors.length?`${ctx.errors.length} 项读取错误：${ctx.errors.map(e=>[e.path,e.message].filter(Boolean).join('：')).join('；')}`:''].filter(Boolean).join(' · ');
     $('#review-status').title=[...ctx.edits.values()].filter(e=>e.error).map(e=>e.error).join('；');$('#review-retry').hidden=!failed;

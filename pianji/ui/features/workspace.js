@@ -46,6 +46,7 @@ import {prepareSidebarDetails} from '../sidebar-motion.js';
 import {api} from '../api.js';
 import {setupThumbnailWheel} from '../thumbnail-size.js';
 import {setupPickTools} from './pick-tools.js';
+import {openFaceReviewDialog} from './face-review.js';
 import {
   enterWorkspaceFolder,
   stopWorkspaceTransition,
@@ -106,6 +107,11 @@ export function setupWorkspace({
     $("#choose-source").hidden = !isSD;
     $("#classify").hidden = isSD;
     $("#classify").disabled = !state.activity || state.busy;
+    const faceReviewBtn = $("#face-review");
+    if (faceReviewBtn) {
+      faceReviewBtn.hidden = isSD || !state.activity || !window.pywebview?.api?.list_face_review;
+      faceReviewBtn.disabled = !state.activity || state.busy;
+    }
     $("#source-read-label").hidden = !isSD;
     $("#toggle-browse").hidden = isSD || state.libraryScope === 'all' || state.libraryScope === 'identities' || Boolean(state.identityId) || state.person !== "all";
     $("#toggle-browse").textContent =
@@ -228,6 +234,9 @@ export function setupWorkspace({
       () => start("classify_activity", state.activity),
     ),
   );
+  if ($("#face-review")) {
+    $("#face-review").onclick = safe(() => openFaceReviewDialog({ refresh, start }));
+  }
   const actionIds = () =>
     libraryFolderMode()
       ? []

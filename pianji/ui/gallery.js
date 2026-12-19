@@ -223,6 +223,12 @@ export function renderGallery({frameBatched=false}={}){
       else if(k==='export')exportCount++;
     }
     const badge=el('span','badge',hasRaw?(hasJpeg?'JPEG + RAW':'RAW'):'JPEG');
+    const q=state.qualityMap?.get(p.id);
+    if(q&&(q.recommended||q.blurry)){
+      const chip=el('span',q.recommended?'quality-chip recommended':'quality-chip blurry',q.recommended?'推荐':'疑似模糊');
+      chip.title=`${q.reason||''}（清晰度 ${q.sharpness}）`;
+      picture.append(chip);
+    }
     const meta=el('div','meta');meta.append(el('span','',p.captured_at?.slice(0,10)||'日期未知'),el('span',p.missing?'warning':p.edited?'success':'',p.missing?'文件缺失':state.view==='sd'?'':p.primary_export_id?'有成片':p.edited?'已修':'待修'));
     card.append(picture,badge,pick,el('div','name',p.stem),meta);
     if(scan)importBadge(card,state.importMarks.get(p.id));

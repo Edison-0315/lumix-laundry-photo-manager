@@ -11,7 +11,7 @@ from .review_bridge import ReviewBridge
 from .pick_bridge import PickBridge
 from . import source_reviews
 from .domain import uid
-from .services import source, photo_reads, edit_tasks, compare_reads, queue_controls, eye_focus
+from .services import source, photo_reads, edit_tasks, compare_reads, queue_controls, eye_focus, burst_assist, face_review
 from .library import Library
 from .previews import PreviewCache
 from .jobs import JobManager
@@ -517,6 +517,37 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge, PickBridge):
             eye_focus.detect_photo_eyes,
             library, self._scans, self._eye_detector, photo_id, scan_id, source, export_id,
         ).result()
+
+    @api
+    def analyze_burst_quality(self, photo_ids, scan_id=None, stacks=None):
+        library = None if scan_id else self._library()
+        if self._eye_detector is None:
+            self._eye_detector = eye_focus.EyeDetector(self._model_root)
+        detector = self._eye_detector
+        return self._submit(
+            "分析清晰度",
+            lambda c, p: burst_assist.analyze_burst_quality(
+                library, self._scans, detector, photo_ids, scan_id, stacks, cancel=c, progress=p
+            ),
+        )
+
+    @api
+    def list_face_review(self, activity_id):
+        library = self._library()
+        return face_review.list_face_review(library, activity_id)
+
+    @api
+    def ignore_background_face(self, photo_id, face_id, ignored=True):
+        library = self._library()
+        return face_review.ignore_background_face(library, photo_id, face_id, ignored)
+
+    @api
+    def add_person_reference(self, activity_id, person_id, photo_id):
+        library = self._library()
+        from .faces import FaceEngine
+        return face_review.add_person_reference(
+            library, activity_id, person_id, photo_id, lambda: FaceEngine(self._model_root)
+        )
 
     @api
     def get_photo_details(self, photo_id, scan_id=None):
