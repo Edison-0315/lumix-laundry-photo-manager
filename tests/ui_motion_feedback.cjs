@@ -14,16 +14,42 @@ const server=http.createServer((req,res)=>{const f=path.resolve(root,'.'+new URL
   try{await p.goto(`http://127.0.0.1:${server.address().port}/index.html`);await p.locator('#choose-source:not([disabled])').waitFor();await p.evaluate(async()=>window.state=(await import('/store.js')).state);await p.waitForTimeout(400);await fn(p);assert.deepEqual(errors,[]);console.log('PASS motion '+name)}catch(e){failures.push(name+': '+e.message);console.error('FAIL motion '+name+': '+e.message);await p.screenshot({path:artifact('motion-'+name.replace(/\W/g,'-')+'.png')})}finally{await p.close()}
  }
  const frames=async(p,selector,action,duration=360)=>{
-  await p.evaluate(({selector,duration})=>{window.motionFrames=[];window.motionDone=false;const start=performance.now();function tick(t){const n=document.querySelector(selector),s=getComputedStyle(n),b=n.getBoundingClientRect();motionFrames.push({t:t-start,opacity:+s.opacity,transform:s.transform,x:b.x,y:b.y,width:b.width,height:b.height});if(t-start<duration)requestAnimationFrame(tick);else motionDone=true}requestAnimationFrame(tick)},{selector,duration});
-  await action();await p.waitForFunction(()=>motionDone);return p.evaluate(()=>motionFrames);
+  const clickTarget=typeof action==='string'?action:null;
+  await p.evaluate(({selector,duration,clickTarget})=>{window.motionFrames=[];window.motionDone=false;const start=performance.now();function tick(t){const n=document.querySelector(selector),s=getComputedStyle(n),b=n.getBoundingClientRect();motionFrames.push({t:t-start,opacity:+s.opacity,transform:s.transform,x:b.x,y:b.y,width:b.width,height:b.height});if(t-start<duration)requestAnimationFrame(tick);else motionDone=true}requestAnimationFrame(tick);if(clickTarget)document.querySelector(clickTarget).click()},{selector,duration,clickTarget});
+  if(!clickTarget)await action();await p.waitForFunction(()=>motionDone);return p.evaluate(()=>motionFrames);
  };
  const photos=async p=>{await p.locator('#all-photos').click();await p.locator('.photo').first().waitFor();await p.waitForFunction(()=>!document.querySelector('#gallery').hasAttribute('aria-busy'));await p.waitForTimeout(360)};
  await check('one top navigation lens traverses all three destinations',async p=>{
   assert.equal(await p.locator('.sidebar nav #all-photos').count(),1,'all three destinations must share one navigation coordinate space');
   const initial=await p.locator('.sidebar nav > .sidebar-selection').boundingBox();
-  const f=await frames(p,'.sidebar nav > .sidebar-selection',()=>p.locator('#all-photos').click(),700);
+  const f=await frames(p,'.sidebar nav > .sidebar-selection','#all-photos',700);
   const target=await p.locator('#all-photos').boundingBox();fs.writeFileSync(artifact('top-nav-frames.json'),JSON.stringify({initial,target,frames:f},null,2));assert.equal(await p.locator('.sidebar nav .active').count(),1,'only the real destination is active');
-  assert(f.filter(v=>v.y>initial.y+2&&v.y<target.y-2).length>=5,'glass lens needs visible intermediate travel');assert(Math.abs(f.at(-1).y-target.y)<1);
+  assert(Math.abs(f.at(-1).y-target.y)<1);
+  // The native frame-budget checks measure actual frame delivery. Here sample
+  // the timeline itself so a stalled headless browser cannot hide its geometry.
+  const travel=await p.evaluate(async()=>{
+   const lens=document.querySelector('.sidebar nav > .sidebar-selection');
+   const animate=lens.animate;
+   const started=new Promise(resolve=>{
+    const timer=setTimeout(()=>resolve(null),2500);
+    lens.animate=function(...args){
+     const motion=animate.apply(this,args);motion.pause();clearTimeout(timer);resolve(motion);return motion;
+    };
+   });
+   document.querySelector('[data-view=sd]').click();
+   const motion=await started;delete lens.animate;
+   if(!motion)return [];
+   const duration=motion.effect.getTiming().duration;
+   const positions=[0,.15,.3,.45,.6,.75,1].map(progress=>{
+    motion.currentTime=duration*progress;
+    return lens.getBoundingClientRect().y;
+   });
+   motion.finish();return positions;
+  });
+  assert.equal(travel.length,7,'glass lens needs a continuous animation timeline');
+  assert(travel.slice(1).every((y,i)=>y<travel[i]),'glass lens must travel through distinct intermediate positions');
+  assert(Math.abs(travel[0]-target.y)<1&&Math.abs(travel.at(-1)-initial.y)<1);
+  await p.locator('#all-photos').click();await p.waitForTimeout(340);
   await p.locator('[data-view=library]').click();await p.waitForTimeout(65);const before=await p.locator('.sidebar nav > .sidebar-selection').boundingBox();await p.locator('#all-photos').click();const after=await p.locator('.sidebar nav > .sidebar-selection').boundingBox();assert(Math.abs(after.y-before.y)<25,'reverse must not teleport');
   await p.waitForTimeout(700);assert.equal(await p.locator('.sidebar nav .active').count(),1);
  });
@@ -45,9 +71,21 @@ const server=http.createServer((req,res)=>{const f=path.resolve(root,'.'+new URL
   const folder=p.locator('.folder-card').first(),bounds=await folder.boundingBox();const f=await frames(p,'.folder-card .folder-art',()=>folder.click());assert(new Set(f.map(v=>v.transform)).size>=3,'folder artwork needs selection feedback');assert.deepEqual(await folder.boundingBox(),bounds);
   await folder.dblclick();await p.locator('.photo').first().waitFor();await p.locator('#back').click();await p.locator('.folder-card').first().waitFor();assert.equal(await p.locator('.folder-card.checked').count(),1);
  });
- await check('each top destination animates the complete main and permits rapid reversal',async p=>{
+ await check('top destinations dissolve over fixed glass without blocking input',async p=>{
   for(const target of ['[data-view=library]','#all-photos','[data-view=sd]']){
-   const f=await frames(p,'main',()=>p.locator(target).click());assert(f.some(v=>v.opacity<.96),'whole main must transition for '+target);assert.equal(f.at(-1).opacity,1);
+   const f=await frames(p,'#workspace-dissolve',async()=>{
+    await p.locator(target).click();
+    const live=await p.locator('main').evaluate(main=>{
+     const cover=main.querySelector('#workspace-dissolve'),r=cover.getBoundingClientRect(),control=main.querySelector('#select-all'),b=control.getBoundingClientRect();
+     return {allCovered:r.width>=main.clientWidth&&r.height>=main.clientHeight,
+       hit:document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)?.closest('#select-all')===control,
+       opacity:getComputedStyle(main).opacity,transform:getComputedStyle(main).transform};
+    });
+    assert.deepEqual(live,{allCovered:true,hit:true,opacity:'1',transform:'none'});
+   });
+   assert(f.some(v=>v.opacity>.1),'whole main must transition for '+target);
+   assert(new Set(f.filter(v=>v.opacity>0&&v.opacity<.4).map(v=>v.opacity)).size>=3);
+   assert.equal(f.at(-1).opacity,0);
   }
   await p.locator('#all-photos').click();await p.waitForTimeout(35);await p.locator('[data-view=sd]').click();await p.locator('[data-view=library]').click();await p.waitForTimeout(650);assert.equal(await p.locator('[data-view=library]').evaluate(n=>n.classList.contains('active')),true);assert.equal(await p.locator('#sidebar-details').evaluate(n=>n.hidden||n.inert),false);
  });

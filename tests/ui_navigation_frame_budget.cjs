@@ -44,5 +44,22 @@ const server=http.createServer((req,res)=>{const f=path.resolve(root,'.'+new URL
   await p.waitForFunction(()=>encodes.some(e=>e.width===321));await p.locator('#async-glass-probe').evaluate(n=>n.style.width='341px');await p.waitForFunction(()=>encodes.some(e=>e.width===341));await p.evaluate(()=>encodes.find(e=>e.width===341).finish());await p.waitForFunction(()=>probeFilter.querySelector('feImage').getAttribute('width')==='341');const expected=await p.evaluate(()=>probeFilter.querySelector('feImage').getAttribute('href'));await p.evaluate(()=>encodes.find(e=>e.width===321).finish());await p.waitForTimeout(70);assert.equal(await p.evaluate(()=>probeFilter.querySelector('feImage').getAttribute('href')),expected);
   await p.locator('#async-glass-probe').evaluate(n=>n.style.width='361px');await p.waitForFunction(()=>encodes.some(e=>e.width===361));await p.evaluate(()=>{probe.destroy();encodes.find(e=>e.width===361).finish()});await p.waitForTimeout(70);assert.equal(await p.locator('#async-glass-probe>.lens-backdrop').count(),0);assert.equal(await p.evaluate(()=>probeFilter.isConnected),false);
  });
+ await check('populated navigation bounds first-frame cards and hidden avatar reads',async p=>{
+  const firstFrame=await p.evaluate(async()=>{
+   state.identities=fixture.photos.slice(0,120).map((photo,index)=>({id:`identity-${index}`,name:`人物 ${index}`,cover_photo_id:photo.id,count:1,person_ids:[]}));
+   pywebview.api.list_identities=async()=>({ok:true,data:state.identities});
+   fixture.previewCalls=[];
+   pywebview.api.get_preview=async(id,kind)=>{fixture.previewCalls.push([id,kind]);return {ok:true,data:{url:null}};};
+   document.querySelector('#all-photos').click();await Promise.resolve();
+   return {cards:document.querySelector('#gallery').childElementCount,requests:fixture.previewCalls.length};
+  });
+  assert(firstFrame.cards<=12,'populated navigation should yield before creating the rest of the gallery');
+  assert(firstFrame.requests<=1,'only the existing ambient preview may start synchronously; hidden identity covers must stay idle');
+  await p.waitForFunction(()=>document.querySelectorAll('.photo').length===800&&!document.querySelector('#gallery').hasAttribute('aria-busy'));
+  await p.locator('[data-view=library]').click();
+  const old=await p.locator('#identities [data-identity]').count();assert.equal(old,120);
+  await p.locator('#all-photos').click();
+  assert(await p.locator('#identities-section').evaluate(node=>node.hidden),'hidden sidebar should not rebuild its list or read covers');
+ });
  await browser.close();server.close();assert.equal(failures.length,0,failures.join('\n'));console.log('PASS all glass navigation frame checks');
 })().catch(e=>{console.error(e);server.close();process.exitCode=1});

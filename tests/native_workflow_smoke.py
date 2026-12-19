@@ -40,7 +40,7 @@ INSTRUMENT = r"""
     fixture.rebuilds.push({t:performance.now(),view:window.workflowState?.view,
       scope:window.workflowState?.libraryScope});return replace(...nodes);
   };
-  for(const name of ['scan','list_photos','review_state']){
+  for(const name of ['scan','list_photos','review_state','get_preview']){
     const native=window.pywebview.api[name];
     window.pywebview.api[name]=(...args)=>{
       fixture.calls.push({name,args,t:performance.now()});
@@ -59,8 +59,11 @@ INSTRUMENT = r"""
       const l=lens?.getBoundingClientRect(),a=active?.getBoundingClientRect();
       frames.push({t:t-started,y:l?.y??null,targetY:a?.y??null,
         lensHeight:l?.height??null,targetHeight:a?.height??null,
-        navWidth:nav.clientWidth,opacity:+getComputedStyle(document.querySelector('main')).opacity,
-        rebuilds:fixture.rebuilds.length});
+        navWidth:nav.clientWidth,
+        opacity:document.querySelector('#workspace-dissolve')?1-(+getComputedStyle(document.querySelector('#workspace-dissolve')).opacity):+getComputedStyle(document.querySelector('main')).opacity,
+        rebuilds:fixture.rebuilds.length,cards:grid.childElementCount,
+        scanArrival:grid.getAnimations().some(animation=>animation.id==='source-scan-ready'),
+        previews:fixture.calls.filter(call=>call.name==='get_preview').length});
       if(t-started<duration)requestAnimationFrame(tick);else fixture.traceDone=true;
     }
     requestAnimationFrame(tick);
@@ -93,6 +96,7 @@ def frame_summary(frames):
 
 
 def main():
+    photo_count = int(os.environ.get('PIANJI_TEST_PHOTO_COUNT', '50'))
     requested = Path(sys.argv[1]) if len(sys.argv) > 1 else REPO / "build/native-workflow"
     base = requested.resolve()
     build_root = (REPO / "build").resolve()
@@ -113,7 +117,7 @@ def main():
     source, output = run_root / "synthetic-source", run_root / "synthetic-exports"
     source.mkdir()
     output.mkdir()
-    for index in range(50):
+    for index in range(photo_count):
         image = Image.new("RGB", (480, 320), ((31 + index * 31) % 256, (75 + index * 17) % 256, 120))
         ImageDraw.Draw(image).text((24, 24), f"SYNTHETIC WORKFLOW {index:02}", fill="white")
         exif = Image.Exif()
@@ -134,7 +138,7 @@ def main():
     bridge._settings["photoshop"] = str(executable)
     bridge._switch_library(run_root / "library")
     bridge._lib.import_groups(scan_source(source), "原生工作流测试")
-    result = {"photoCount": 50, "artifactRoot": str(run_root), "routes": [],
+    result = {"photoCount": photo_count, "artifactRoot": str(run_root), "routes": [],
               "frameBudgetMs": 100, "cold": {}, "photoshopLaunches": opened}
     started = time.monotonic()
     window = webview.create_window("LUMIX synthetic workflow smoke", str(REPO / "pianji/ui/index.html"),
@@ -159,7 +163,7 @@ def main():
         evaluate(f"nativeWorkflow.holdNextSourceReview={str(hold_review).lower()};nativeWorkflow.startTrace();nativeWorkflow.click({json.dumps(selector)})")
         if hold_review:
             wait("Boolean(nativeWorkflow.held)")
-            wait("document.querySelectorAll('.photo').length===50&&!document.querySelector('#gallery').hasAttribute('aria-busy')")
+            wait(f"document.querySelectorAll('.photo').length==={photo_count}&&!document.querySelector('#gallery').hasAttribute('aria-busy')")
             evaluate("nativeWorkflow.reviewCard=document.querySelector('.photo');nativeWorkflow.reviewBaseline=nativeWorkflow.rebuilds.length;nativeWorkflow.held.resolve(nativeWorkflow.held.value);nativeWorkflow.held=null")
         wait("nativeWorkflow.traceDone")
         wait("!document.querySelector('#gallery').hasAttribute('aria-busy')")
@@ -194,11 +198,13 @@ def main():
             result["reducedMotion"] = evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
             scan_started = time.monotonic()
             evaluate("nativeWorkflow.startTrace(1800);nativeWorkflow.click('#choose-source')")
-            wait("workflowState.scanId&&workflowState.sourcePhotos.length===50&&!workflowState.busy", timeout=40)
-            wait("document.querySelectorAll('.photo').length===50&&!document.querySelector('#gallery').hasAttribute('aria-busy')")
+            wait(f"workflowState.scanId&&workflowState.sourcePhotos.length==={photo_count}&&!workflowState.busy", timeout=40)
+            wait(f"document.querySelectorAll('.photo').length==={photo_count}&&!document.querySelector('#gallery').hasAttribute('aria-busy')")
             result["cold"]["actualSourceScanAndFirstGridMs"] = (time.monotonic() - scan_started) * 1000
             wait("nativeWorkflow.traceDone")
             result["cold"]["sourceScanFrames"] = frame_summary(evaluate("nativeWorkflow.trace"))
+            if not result["reducedMotion"]:
+                assert any(frame["scanArrival"] for frame in result["cold"]["sourceScanFrames"]["frames"]), "Completed scan must reveal its first gallery"
             assert len(bridge._scans) == 1, "Actual source scan should publish exactly one scan"
             route('[data-view="library"]', cold=True)
             route("#all-photos", cold="firstAllPhotosNavigation")
@@ -214,18 +220,22 @@ def main():
             assert result["sourceScanCalls"] == 1, "Returning to a loaded source must not scan it again"
             route("#all-photos")
             evaluate("nativeWorkflow.click('[data-stage=pending]')")
-            wait("document.querySelectorAll('.photo').length===50")
+            wait(f"document.querySelectorAll('.photo').length==={photo_count}")
             ids = evaluate("Array.from(document.querySelectorAll('.photo')).slice(0,2).map(node=>node.dataset.id)")
             for ident in ids:
                 evaluate(f"nativeWorkflow.click('.photo[data-id=\"{ident}\"]')")
             result["singleClickSelection"] = evaluate("Array.from(document.querySelectorAll('.photo.checked')).map(node=>node.dataset.id)")
             assert result["singleClickSelection"] == ids, "Single clicks must accumulate the two visible photo selections"
-            evaluate("nativeWorkflow.click('#start-edit')")
+            wait("Array.from(document.querySelectorAll('#inspector button')).some(b=>b.textContent.trim()==='按队列修图 (2)')")
+            evaluate("Array.from(document.querySelectorAll('#inspector button')).find(b=>b.textContent.trim()==='按队列修图 (2)').click()")
             wait("document.querySelector('#edit-task-status:not([hidden])')&&!workflowState.busy")
             wait("workflowState.editTask?.queue?.total===2")
             assert len(opened) == 1 and opened[0]["photo_id"] == ids[0], "Only the first queued photo may launch"
             assert bridge._lib.catalog.photo(ids[0])["edited"] == 1
             assert bridge._lib.catalog.photo(ids[1])["edited"] == 0, "Waiting queue entry must remain unedited"
+            wait("document.querySelector('#edit-task-detail .queue-current')&&!document.querySelector('#edit-task-detail').hidden")
+            evaluate("nativeWorkflow.click('#edit-task-status .edit-task-summary')")
+            wait("document.querySelector('#edit-task-detail').hidden")
             result["editBar"] = evaluate("({collapsed:nativeWorkflow.box(document.querySelector('#edit-task-status')),gallery:nativeWorkflow.box(document.querySelector('#gallery'))})")
             assert result["editBar"]["collapsed"]["height"] <= 62, "Collapsed edit progress is not compact"
             assert result["editBar"]["collapsed"]["y"] >= result["editBar"]["gallery"]["y"] + result["editBar"]["gallery"]["height"] - 1, "Edit progress must sit below the grid"
@@ -251,9 +261,16 @@ def main():
             wait("document.querySelector('#edit-task-detail').hidden")
             result["editBar"]["collapsedAgain"] = evaluate("nativeWorkflow.box(document.querySelector('#edit-task-status'))")
             assert result["editBar"]["collapsedAgain"]["height"] <= 62
-            stopped = bridge.finish_edit_task()
-            assert stopped["ok"] and stopped["data"]["stopped_photo_ids"] == ids
-            assert bridge._lib.catalog.photo(ids[1])["edited"] == 0
+            for index, ident in enumerate(ids):
+                exported = output / f"finished-{index}.jpg"
+                Image.new("RGB", (480, 320), (44, index * 90, 120)).save(exported)
+                if index == 0:
+                    wait(f"workflowState.editTask?.photo_id==={json.dumps(ids[1])} && workflowState.editTask.open_state==='opened'")
+                    assert len(opened) == 2 and opened[1]["photo_id"] == ids[1]
+                else:
+                    wait("workflowState.editTask===null")
+                assert bridge._lib.catalog.photo(ident)["primary_export_id"], "JPEG did not reach the photo's final versions"
+            result["inspectorQueueCompleted"] = ids
             assert {file.name: file.read_bytes() for file in source.iterdir()} == source_before, "Synthetic source was modified"
             result["browserErrors"] = evaluate("nativeWorkflow.errors")
             assert not result["browserErrors"], result["browserErrors"]

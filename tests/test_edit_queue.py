@@ -279,3 +279,46 @@ def test_bridge_queue_failure_waits_for_explicit_retry_then_opens_each_photo_onc
         assert edit_tasks.current_edit_task(library) is None
     finally:
         library.close()
+
+
+def test_queue_opens_saved_work_when_reediting_and_preserves_old_final(tmp_path):
+    from pianji import edit_workflow_bridge
+    from pianji.photoshop import open_in_photoshop
+
+    library, ids, output = library_with_photos(tmp_path, 2)
+    executable = tmp_path / 'Photoshop.exe'
+    executable.touch()
+    opened = []
+
+    def opener(*args, **kwargs):
+        return open_in_photoshop(*args, **kwargs, launcher=lambda command, **_: opened.append(Path(command[1])))
+
+    bridge = SimpleNamespace(_lib=library, _library=lambda: library,
+                             _pick=lambda kind: str(output), _settings={'photoshop': str(executable)},
+                             _start_edit_task_polling=lambda: None)
+    try:
+        library.set_edited([ids[1]], True)
+        saved = output / 'existing.psd'
+        saved.write_bytes(b'test project')
+        library.collect_work_file(ids[1], saved)
+        previous = output / 'previous.jpg'
+        final_file(previous, 'green')
+        library.link_export(ids[1], previous, move_originals=False)
+        old_export = library.catalog.photo(ids[1])['primary_export_id']
+        edit_workflow_bridge.start_queue(bridge, ids, {}, opener=opener)
+        assert opened[-1].suffix == '.jpg'
+        final_file(output / 'first.jpg')
+        stable = {}
+        edit_tasks.collect_edit_task(library, stable)
+        result = edit_tasks.collect_edit_task(library, stable)
+        task = edit_workflow_bridge.advance_result(bridge, library, result, opener=opener)
+        assert task['photo_id'] == ids[1] and task['open_state'] == 'opened'
+        assert opened[-1].suffix == '.psd' and opened[-1].is_relative_to(library.root)
+        final_file(output / 'next.jpg', 'blue')
+        edit_tasks.collect_edit_task(library, stable)
+        assert edit_tasks.collect_edit_task(library, stable)['state'] == 'completed'
+        photo = library.catalog.photo(ids[1])
+        assert old_export in {a['id'] for a in photo['assets'] if a['kind'] == 'export'}
+        assert photo['primary_export_id'] != old_export
+    finally:
+        library.close()

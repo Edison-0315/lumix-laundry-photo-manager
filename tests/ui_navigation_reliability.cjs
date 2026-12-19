@@ -28,8 +28,16 @@ const server=http.createServer((req,res)=>{const f=path.resolve(root,'.'+new URL
  await check('back goes to parent regardless of the last used person',async p=>{
   await library(p);await p.locator('#people [data-person=m0]').click();await p.locator('#people [data-person=m1]').click();await p.locator('#back').click();await p.waitForFunction(()=>state.person==='all'&&state.browse==='folders');assert(await p.locator('#back').isDisabled(),'activity people index has no parent');await p.locator('#all-photos').click();await p.waitForFunction(()=>state.libraryScope==='all');assert(await p.locator('#back').isDisabled(),'aggregate root has no parent');
  });
- await check('only select all accelerator remains while viewer buttons still work',async p=>{
-  await library(p);await p.locator('#people [data-person=m0]').click();await p.locator('#gallery').focus();await p.keyboard.press('Control+a');assert.equal(await p.evaluate(()=>state.selected.library.size),400);await p.locator('.photo').first().dblclick();await p.locator('#viewer-canvas').focus();const before=await p.locator('#viewer-name').textContent();await p.keyboard.press('ArrowRight');await p.keyboard.press('5');await p.keyboard.press('Space');assert.equal(await p.locator('#viewer-name').textContent(),before);assert.equal(await p.evaluate(()=>fixture.ratings.length),0);assert.equal(await p.evaluate(()=>state.selected.library.size),400);await p.locator('#viewer-next').click();assert.notEqual(await p.locator('#viewer-name').textContent(),before);await p.keyboard.press('Escape');assert.equal(await p.locator('#viewer').evaluate(n=>n.open),false);
+ await check('left and right arrows navigate only in the viewer',async p=>{
+  await library(p);await p.locator('#people [data-person=m0]').click();await p.locator('#gallery').focus();await p.keyboard.press('Control+a');assert.equal(await p.evaluate(()=>state.selected.library.size),400);await p.keyboard.press('ArrowRight');assert.equal(await p.evaluate(()=>state.current),null);
+  await p.locator('.photo').first().dblclick();await p.locator('#viewer-canvas').focus();const before=await p.locator('#viewer-name').textContent();
+  await p.keyboard.press('ArrowLeft');assert.equal(await p.locator('#viewer-name').textContent(),before);
+  await p.evaluate(()=>{const image=document.querySelector('#viewer-image');fixture.viewerArrival=false;const watch=new MutationObserver(()=>{if(image.getAnimations().some(a=>a.id==='viewer-photo-change')){fixture.viewerArrival=true;watch.disconnect()}});watch.observe(image,{attributes:true,attributeFilter:['src','hidden']});});
+  await p.keyboard.press('ArrowRight');const next=await p.locator('#viewer-name').textContent();assert.notEqual(next,before);
+  await p.waitForFunction(()=>fixture.viewerArrival);
+  await p.keyboard.press('5');await p.keyboard.press('Space');assert.equal(await p.locator('#viewer-name').textContent(),next);assert.equal(await p.evaluate(()=>fixture.ratings.length),0);assert.equal(await p.evaluate(()=>state.selected.library.size),400);
+  await p.keyboard.press('ArrowLeft');assert.equal(await p.locator('#viewer-name').textContent(),before);
+  await p.locator('#viewer-next').click();assert.equal(await p.locator('#viewer-name').textContent(),next);await p.keyboard.press('Escape');assert.equal(await p.locator('#viewer').evaluate(n=>n.open),false);
  });
  await check('pending activity read yields to repeated current activity intent',async p=>{
   await library(p);await p.evaluate(()=>{const original=pywebview.api.list_people;fixture.resolvePeople=null;pywebview.api.list_people=id=>id==='b'?new Promise(resolve=>fixture.resolvePeople=async()=>resolve(await original(id))):original(id)});

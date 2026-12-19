@@ -10,6 +10,38 @@ const server=http.createServer((req,res)=>{const file=path.resolve(root,'.'+new 
  });try{await p.goto(`http://127.0.0.1:${server.address().port}/index.html`);await p.locator('#activities button').waitFor();await p.locator('[data-view=library]').click();await p.locator('[data-person="p"]').first().click();await p.locator('.photo').first().waitFor();await fn(p);assert.deepEqual(errors,[]);console.log('PASS '+name)}catch(e){failures.push(name+': '+e.message);console.error('FAIL '+name+': '+e.message);await p.screenshot({path:artifact('preview-gestures-'+name.replace(/[^a-z0-9]/gi,'-')+'.png')})}finally{await p.close()}}
  const open=async p=>{await p.locator('.photo[data-id="a"]').dblclick();await p.locator('#viewer-image:not([hidden])').waitFor();await p.waitForTimeout(1000)};
  const matrix=p=>p.locator('#viewer-image').evaluate(im=>{const m=new DOMMatrix(getComputedStyle(im).transform);return {scale:m.a,x:m.e,y:m.f,width:im.naturalWidth,src:im.src}});
+ await check('double click gives immediate zoom while original pixels are still loading',async p=>{
+  await open(p);const fit=(await matrix(p)).scale;
+  await p.evaluate(()=>test.delay=true);
+  const r=await p.locator('#viewer-image').boundingBox();await p.mouse.dblclick(r.x+r.width*.58,r.y+r.height*.55);
+  await p.waitForFunction(()=>test.pending.length===1);
+  await p.waitForFunction(base=>new DOMMatrix(getComputedStyle(document.querySelector('#viewer-image')).transform).a>base+.05,fit,{timeout:1200});
+  assert.match(await p.locator('#viewer-zoom').getAttribute('aria-label'),/预览/);
+  await p.evaluate(()=>test.pending.shift()());await p.waitForFunction(()=>document.querySelector('#viewer-image').naturalWidth===3600);
+ });
+ await check('double click after wheel enlargement returns to fit without starting a full read',async p=>{
+  await open(p);const fit=(await matrix(p)).scale;const r=await p.locator('#viewer-image').boundingBox();const x=r.x+r.width/2,y=r.y+r.height/2;
+  await p.mouse.move(x,y);await p.mouse.wheel(0,-190);
+  await p.waitForFunction(base=>new DOMMatrix(getComputedStyle(document.querySelector('#viewer-image')).transform).a>base+.05,fit);
+  await p.mouse.dblclick(x,y);
+  await p.waitForFunction(base=>Math.abs(new DOMMatrix(getComputedStyle(document.querySelector('#viewer-image')).transform).a-base)<.005,fit);
+  assert.equal(await p.evaluate(()=>test.reads.length),0);
+ });
+ await check('double click before the first preview decodes is applied to that photo',async p=>{
+  await p.evaluate(()=>{
+   const api=window.pywebview.api,read=api.get_preview;
+   api.get_preview=(id,kind,...rest)=>kind==='preview'&&id==='a'
+    ?new Promise(resolve=>{test.releasePreview=()=>resolve(read(id,kind,...rest))})
+    :read(id,kind,...rest);
+  });
+  await p.locator('.photo[data-id="a"]').dblclick();await p.waitForFunction(()=>Boolean(test.releasePreview));
+  const canvas=await p.locator('#viewer-canvas').boundingBox();
+  await p.mouse.dblclick(canvas.x+canvas.width*.6,canvas.y+canvas.height*.55);
+  assert.equal(await p.evaluate(()=>test.reads.length),0);
+  await p.evaluate(()=>test.releasePreview());
+  await p.waitForFunction(()=>document.querySelector('#viewer-image').naturalWidth===3600);
+  assert.deepEqual(await p.evaluate(()=>test.reads.map(([id])=>id)),['a']);
+ });
  await check('double click reads actual pixels and anchors point',async p=>{await open(p);assert.match(await p.locator('#viewer-zoom').getAttribute('aria-label'),/预览/);const r=await p.locator('#viewer-image').boundingBox(),x=r.x+r.width*.61,y=r.y+r.height*.57;await p.mouse.dblclick(x,y);await p.waitForFunction(()=>document.querySelector('#viewer-image').naturalWidth===3600);await p.waitForTimeout(950);const m=await matrix(p),after=await p.locator('#viewer-image').boundingBox();assert(Math.abs(m.scale-1)<.001);assert(Math.abs(after.x+after.width*.61-x)<2);assert(Math.abs(after.y+after.height*.57-y)<2);assert.match(await p.locator('#viewer-zoom').getAttribute('aria-label'),/原始/);await p.mouse.dblclick(x,y);await p.waitForTimeout(950);assert((await matrix(p)).scale<.5);assert.equal(await p.evaluate(()=>test.reads.length),1,'fit must retain the already decoded original')});
  await check('fit uses full viewport after small RAW preview upgrade',async p=>{await p.evaluate(()=>test.small=true);await open(p);await p.locator('#viewer-actual').click();await p.waitForFunction(()=>document.querySelector('#viewer-image').naturalWidth===3600);await p.waitForTimeout(950);await p.locator('#viewer-fit').click();const r=await p.locator('#viewer-image').boundingBox();assert(r.width>1000,'decoded original must fit the viewport without retaining small embedded-preview cap');await p.locator('#viewer-in').evaluate(b=>{for(let i=0;i<80;i++)b.click()});await p.waitForTimeout(1100);assert(Math.abs((await matrix(p)).scale-16)<.001,'zoom ceiling must still mean 16 times actual pixels after upgrading a small preview')});
  await check('loading can reverse and late result cannot change viewport',async p=>{await open(p);await p.evaluate(()=>test.delay=true);const r=await p.locator('#viewer-canvas').boundingBox();await p.mouse.dblclick(r.x+r.width*.6,r.y+r.height*.55);await p.waitForFunction(()=>test.pending.length===1);await p.mouse.dblclick(r.x+r.width*.6,r.y+r.height*.55);await p.evaluate(()=>test.pending.shift()());await p.waitForTimeout(250);assert.equal((await matrix(p)).width,1800);assert.equal(await p.locator('#viewer-canvas').getAttribute('aria-busy'),'false');await p.locator('#viewer-actual').click();await p.waitForFunction(()=>test.pending.length===1);await p.locator('#viewer-next').click();await p.locator('#viewer-image:not([hidden])').waitFor();await p.evaluate(()=>test.pending.shift()());await p.waitForTimeout(100);assert.equal(await p.locator('#viewer-name').textContent(),'b');assert.equal((await matrix(p)).width,1800)});

@@ -47,6 +47,7 @@ const server=http.createServer((req,res)=>{const file=path.resolve(root,'.'+new 
   for(let i=0;i<3;i++){
    await p.evaluate(()=>{fixture.holdReviews=true;fixture.resolveReview=null});
    await p.locator('[data-view=sd]').click();await p.waitForFunction(()=>Boolean(fixture.resolveReview));
+   await p.waitForFunction(()=>document.querySelectorAll('#gallery .photo').length===25&&!document.querySelector('#gallery').hasAttribute('aria-busy'));
    await p.evaluate(()=>{fixture.firstCard=document.querySelector('.photo');fixture.childChanges=0;fixture.observer=new MutationObserver(records=>{fixture.childChanges+=records.filter(r=>r.type==='childList'&&r.target===document.querySelector('#gallery')).length});fixture.observer.observe(document.querySelector('#gallery'),{childList:true})});
    await p.evaluate(()=>fixture.resolveReview({ratings:{},stacks:[],errors:[]}));await p.waitForTimeout(120);
    assert(await p.evaluate(()=>fixture.firstCard===document.querySelector('.photo')),'unchanged review response must not replace the source cards during navigation');

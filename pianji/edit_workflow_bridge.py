@@ -31,9 +31,11 @@ def open_pending(bridge, library, *, opener=None, prefer_work=False):
             return edit_tasks.current_edit_task(library)
         try:
             library.sync_sidecars(task["photo_id"])
+            queue = task.get("queue") or {}
+            use_saved_work = prefer_work or queue.get("total", 0) > 1
             (opener or open_in_photoshop)(
                 library, task["photo_id"], "auto", bridge._settings.get("photoshop", ""),
-                **({"prefer_work": True} if prefer_work else {}),
+                **({"prefer_work": True} if use_saved_work else {}),
             )
         except Exception as error:
             return edit_tasks.record_open_failed(library, task["id"], error)

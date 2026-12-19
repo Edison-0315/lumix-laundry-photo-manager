@@ -182,10 +182,18 @@ export function createEditTaskController({ refresh, render, closeCompare = () =>
       state.busy = false; signature = ''; render(); renderStatus(); schedule();
     }
   }
-  const startAgain=photo=>startPhotos([photo]);
+  function selectedVisiblePhotos() {
+    const selection = selected();
+    return visible().filter(photo => selection.has(photo.id));
+  }
+  function inspectorTargets(photo) {
+    if (state.view !== 'library' || !['all', 'pending'].includes(state.stage)) return [photo];
+    const photos = selectedVisiblePhotos();
+    return photos.length > 1 ? photos : [photo];
+  }
   async function startForSelection() {
-    const photos = visible().filter(p => selected().has(p.id));
-    if (photos.length && photos.every(p=>!p.edited)) return startPhotos(photos);
+    const photos = selectedVisiblePhotos();
+    if (photos.length && photos.every(photo => !photo.edited)) return startPhotos(photos);
   }
   async function continueEditing() {
     const result=await api('continue_edit_task');
@@ -237,5 +245,7 @@ export function createEditTaskController({ refresh, render, closeCompare = () =>
   }
   function dispose() { disposed = true; revision++; clearTimeout(timer); }
   window.addEventListener('pagehide', dispose, {once:true});
-  return {initialise, syncLibrary, startForSelection, startAgain, poll, restore, renderStatus, continueEditing, finish, dispose};
+  return {initialise, syncLibrary, startForSelection, inspectorTargets,
+    startFromInspector: photo => startPhotos(inspectorTargets(photo)),
+    poll, restore, renderStatus, continueEditing, finish, dispose};
 }

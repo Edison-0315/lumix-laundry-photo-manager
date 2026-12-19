@@ -165,7 +165,9 @@ export function createInspector({ refresh, start, editTasks }) {
     if (state.view === "library") {
       if (editTasks && window.pywebview?.api?.get_edit_task) {
         const active = state.editTask?.photo_id === p.id;
-        const repair = button(active ? '继续修图' : p.edited ? '再次修图' : '开始修图', safe(() => active ? editTasks.continueEditing() : editTasks.startAgain(p)), 'primary wide');
+        const count = active ? 1 : editTasks.inspectorTargets(p).length;
+        const repairLabel = active ? '继续修图' : count > 1 ? `按队列修图 (${count})` : p.edited ? '再次修图' : '开始修图';
+        const repair = button(repairLabel, safe(() => active ? editTasks.continueEditing() : editTasks.startFromInspector(p)), 'primary wide');
         repair.disabled = state.busy || Boolean(state.editTask && !active) || p.missing;
         box.append(el('h3', '', '修图与收取'), repair, el('p', 'small muted', '开始后归入已修原片；导出至指定目录，应用自动收取成片。'));
         if(window.pywebview?.api?.get_edit_export_directory){

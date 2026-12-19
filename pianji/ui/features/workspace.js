@@ -280,6 +280,7 @@ export function setupWorkspace({
     syncChoices(folderScope());
     if (state.onlySelected) renderGallery();
     else syncSelection();
+    renderInspector();
   };
   $("#thumb-size").oninput = (e) => setThumbnailSize(e.target.value);
   setupThumbnailWheel();
