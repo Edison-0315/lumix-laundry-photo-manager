@@ -15,6 +15,7 @@ def test_packaged_manifest():
     assert (resources/'pianji/ui/viewer.js').is_file() and (resources/'pianji/ui/motion.js').is_file()
     assert all((resources/'pianji/ui'/name).is_file() for name in ('glass.js','glass-optics.js','chrome-motion.js'))
     assert all((resources/'pianji/ui'/name).is_file() for name in ('pearl.css','sidebar-motion.js'))
+    assert (resources/'pianji/ui/workspace-motion.js').is_file()
     assert (resources/'THIRD-PARTY-NOTICES.md').is_file()
     assert (resources/'licenses').is_dir()
     manifest=json.loads((resources/'models/manifest.json').read_text(encoding='utf-8'))

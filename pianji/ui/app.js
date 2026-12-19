@@ -11,12 +11,13 @@ import {remember,goBack,clearHistory} from './navigation.js';
 import {icon,decorateControls} from './icons.js';
 import {setupChrome,syncChrome} from './chrome-motion.js';
 import {setSidebarScene} from './sidebar-motion.js';
+import {enterWorkspaceFolder,leaveWorkspaceFolder,stopWorkspaceTransition,folderIdentity} from './workspace-motion.js';
 
 let taskId=null,inspectorRevision=0,proposedSource=null;
 setupChrome();
 const safe=fn=>(...args)=>Promise.resolve().then(()=>fn(...args)).catch(error);
 
-async function refresh(){
+async function refresh(options=null){
   state.settings=await api('get_settings');
   if(state.settings.library_available){
     state.activities=await api('list_activities');
@@ -27,14 +28,17 @@ async function refresh(){
     const context=state.view==='library'?visible():state.photos.filter(p=>p.activity_id===state.activity);
     const valid=new Set(context.map(p=>p.id));for(const id of state.selected.library)if(!valid.has(id))state.selected.library.delete(id);
   }else{state.activities=[];state.people=[];state.photos=[]}
-  render();
+  const draw=()=>{render();if(options?.scroll!==undefined)$('#gallery').scrollTop=options.scroll};
+  if(options?.folderReturn)return leaveWorkspaceFolder(options.folderReturn,draw);
+  draw();
 }
 function sideButton(label,active,fn,count){const b=button('',safe(fn),'side-item'+(active?' active':''));b.append(icon('folder'),el('span','side-label',label));if(count!==undefined)b.append(el('span','count',String(count)));b.title=label;return b}
 async function openActivity(id){if(state.activity!==id||state.view!=='library'||state.person!=='all'||state.stage!=='all'||state.browse!=='folders')remember();resetLibrarySelection();state.activity=id;state.person='all';state.stage='all';state.browse='folders';state.view='library';await refresh()}
-function openPerson(id){const layout=id==='all'?'folders':'photos';if(state.person!==id||state.view!=='library'||state.browse!==layout||state.stage!=='all')remember();resetLibrarySelection();state.person=id;state.stage='all';state.browse=layout;state.date='all';state.view='library';render()}
-function openLibraryFolder(folder){if(folder.kind==='person')openPerson(folder.person)}
+function openPerson(id,returnFolder=null){const layout=id==='all'?'folders':'photos';if(state.person!==id||state.view!=='library'||state.browse!==layout||state.stage!=='all')remember(returnFolder);resetLibrarySelection();state.person=id;state.stage='all';state.browse=layout;state.date='all';state.view='library';render()}
+function openLibraryFolder(folder,returnFolder=null){if(folder.kind==='person')openPerson(folder.person,returnFolder)}
 function createActivity(){if(!state.settings.library_available){toast('请先创建或打开照片库');return}newActivityDialog(async activity=>openActivity(activity.id))}
 function render(){
+  stopWorkspaceTransition();
   const isSD=state.view==='sd';
   document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===state.view));
   $('#title').textContent=isSD?'选片':state.activities.find(a=>a.id===state.activity)?.name||'照片库';
@@ -56,7 +60,7 @@ function render(){
   if(!visible().some(p=>p.id===state.current))state.current=visible().find(p=>selected().has(p.id))?.id||null;
   renderGallery();renderInspector();decorateControls();syncChrome();$('#library-path').title=state.settings.library||'';
 }
-function chooseFolder(path){if(state.sourceFolder!==path)remember();state.sourceFolder=path;state.date='all';state.onlySelected=false;state.current=null;render()}
+function chooseFolder(path,returnFolder=null){if(state.sourceFolder!==path)remember(returnFolder);state.sourceFolder=path;state.date='all';state.onlySelected=false;state.current=null;render()}
 function renderFolders(){
   const show=state.view==='sd'&&Boolean(state.scanId);$('#source-section').hidden=!show;$('#source-breadcrumbs').hidden=!show;
   if(!show)return;
@@ -165,7 +169,10 @@ $('#select-all').onclick=()=>{const folders=selectableFolderKeys(),rows=libraryF
 $('#thumb-size').oninput=e=>setThumbnailSize(e.target.value);$('#thumb-smaller').onclick=()=>setThumbnailSize(state.thumbSize-40);$('#thumb-larger').onclick=()=>setThumbnailSize(state.thumbSize+40);
 $('#gallery').addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();setThumbnailSize(state.thumbSize+(e.deltaY<0?40:-40))}},{passive:false});
 $('#cancel-task').onclick=safe(async()=>{if(taskId){await api('cancel_task',taskId);$('#cancel-task').disabled=true;$('#task-message').textContent='正在等待当前照片安全结束…'}});
-setupSelection(renderInspector);setupViewer();onInspector(renderInspector);onFolder(folder=>folder.kind==='source'?chooseFolder(folder.path):openLibraryFolder(folder));
+setupSelection(renderInspector);setupViewer();onInspector(renderInspector);onFolder((folder,source)=>{
+  const identity=folderIdentity(source);
+  return enterWorkspaceFolder(source,()=>folder.kind==='source'?chooseFolder(folder.path,identity):openLibraryFolder(folder,identity)).catch(error);
+});
 setupContextMenu({trash:()=>deleteDialog(actionIds(),start)},renderInspector);
 function sidebarMenu(e){
   const node=e.target.closest('[data-person],[data-activity]'),personArea=e.target.closest('#people-section');

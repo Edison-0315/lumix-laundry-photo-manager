@@ -69,12 +69,12 @@ footer{min-height:66px;flex-wrap:wrap;row-gap:8px}#selection-count{font-variant-
 /* Native close/focus semantics remain synchronous. Supported WebView2 versions
    keep the exiting surface in the top layer only for its visual transition. */
 @supports (transition-behavior:allow-discrete){
-  dialog{opacity:0;transform:translateY(10px) scale(.985);transition:opacity 150ms ease,transform var(--motion-layer) var(--ease-fluid),display var(--motion-layer) allow-discrete,overlay var(--motion-layer) allow-discrete}
+  dialog{opacity:0;transform:translateY(8px) scale(.96);transition:opacity var(--motion-layer) ease,transform var(--motion-layer) var(--ease-fluid),display var(--motion-layer) allow-discrete,overlay var(--motion-layer) allow-discrete}
   dialog[open]{opacity:1;transform:none}
   dialog:not([open]),dialog:not([open])::backdrop{pointer-events:none}
   dialog::backdrop{background:#07080b00;backdrop-filter:blur(5px);transition:background-color 180ms ease,display var(--motion-layer) allow-discrete,overlay var(--motion-layer) allow-discrete}
   dialog[open]::backdrop{background:#07080b9e}
-  @starting-style{dialog[open]{opacity:0;transform:translateY(10px) scale(.985)}dialog[open]::backdrop{background:#07080b00}}
+  @starting-style{dialog[open]{opacity:0;transform:translateY(8px) scale(.96)}dialog[open]::backdrop{background:#07080b00}}
 }
 #viewer{inset:12px;margin:auto;width:calc(100vw - 24px);height:calc(100vh - 24px);border-color:#ffffff21;background:#111214;backdrop-filter:none}
 #viewer .viewer-toolbar{flex-wrap:wrap;gap:10px;padding:12px 16px;background:#25262bec;border-bottom:1px solid #ffffff10;flex:none;min-height:64px}
@@ -145,3 +145,13 @@ main>footer #photo-count{color:#e2e4ec}
 @media(prefers-reduced-motion:reduce){.disclosure-caret{transition:none}}
 body[data-input-mode=keyboard] dialog,body[data-input-mode=keyboard] dialog::backdrop{transition:none}
 #viewer{flex-direction:column}
+
+/* One source-matched workspace snapshot, not a full-window blocking overlay. */
+:root{view-transition-name:none}
+::view-transition{pointer-events:none}
+::view-transition-group(folder-surface){animation-duration:260ms;animation-timing-function:var(--ease-fluid);pointer-events:none;z-index:1}
+::view-transition-old(folder-surface),::view-transition-new(folder-surface){height:100%;width:100%;object-fit:cover;animation-duration:260ms;animation-timing-function:var(--ease-fluid);pointer-events:none}
+::view-transition-group(workspace-controls){animation:none;z-index:2;pointer-events:none}
+::view-transition-old(workspace-controls){display:none}
+::view-transition-new(workspace-controls){animation:none;pointer-events:none}
+@media(prefers-reduced-motion:reduce){::view-transition-group(folder-surface),::view-transition-old(folder-surface),::view-transition-new(folder-surface){animation:none!important}}

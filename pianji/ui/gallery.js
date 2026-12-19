@@ -73,7 +73,7 @@ export function renderGallery(){
     const art=el('div','folder-art'),folderIcon=icon('folder');folderIcon.classList.add('folder-icon');art.append(folderIcon);
     if(folder.examples?.length){const samples=el('div','folder-samples');for(const photo of folder.examples){const slot=el('div','folder-sample');samples.append(slot);targets.set(slot,photo)}art.append(samples)}
     b.append(art,el('strong','',folder.label),el('span','small muted',folder.count===undefined?'双击进入':folder.count+' 张照片 · 双击进入'));
-    b.setAttribute('aria-label',folder.label);bindChoice(b,folderScope(),folder.key,()=>folderHook(folder),syncSelection);grid.append(b);
+    b.setAttribute('aria-label',folder.label);bindChoice(b,folderScope(),folder.key,()=>folderHook(folder,b),syncSelection);grid.append(b);
   }
   if(!rows.length&&!folders.length){
     const empty=el('div','empty'),emptyIcon=el('div','empty-icon');emptyIcon.append(icon('image'));empty.append(emptyIcon,el('span','',state.view==='sd'?(state.source?'没有符合条件的照片':'从SD卡开始选片'):(state.settings.library_available?'当前筛选下没有照片':'先选择照片库')),
