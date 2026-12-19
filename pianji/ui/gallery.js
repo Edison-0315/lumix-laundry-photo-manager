@@ -3,6 +3,8 @@ import {bindChoice,choices,folderScope,syncChoices} from './choice-list.js';
 import {api} from './api.js';
 import {icon,decorateButton} from './icons.js';
 import {preview} from './previews.js';
+import {openViewer,setupViewer as attachViewer,fitViewer} from './viewer.js';
+export {openViewer,fitViewer};
 let inspectorHook=()=>{},folderHook=()=>{},observer,queue=[],active=0,revision=0,cards=new Map(),drawn=new Set(),beforeClick=null,filterTimer;
 export function onInspector(fn){inspectorHook=fn}
 export function onFolder(fn){folderHook=fn}
@@ -73,7 +75,11 @@ export function renderGallery(){
   }
   if(!rows.length&&!folders.length){
     const empty=el('div','empty'),emptyIcon=el('div','empty-icon');emptyIcon.append(icon('image'));empty.append(emptyIcon,el('span','',state.view==='sd'?(state.source?'没有符合条件的照片':'从SD卡开始选片'):(state.settings.library_available?'当前筛选下没有照片':'先选择照片库')),
-      el('small','',state.view==='sd'?'选择来源后，单击选中、双击查看，拖动可批量选择':'导入的照片将在这里按活动、人物与修图阶段整理'));grid.append(empty);
+      el('small','',state.view==='sd'?'选择来源后，单击选中、双击查看，拖动可批量选择':'导入的照片将在这里按活动、人物与修图阶段整理'));
+    if(state.view==='sd'&&!state.source)empty.append(button('选择照片来源',()=>$('#choose-source').click(),'outline'));
+    else if(state.view==='library'&&!state.settings.library_available)empty.append(button('选择照片库',()=>$('#choose-library').click(),'outline'));
+    else if(state.date!=='all'||state.format!=='all'||state.onlySelected)empty.append(button('清除筛选',()=>{state.date='all';state.format='all';state.onlySelected=false;$('#date-filter').value='all';$('#format-filter').value='all';$('#only-selected').checked=false;renderGallery();inspectorHook()},'outline'));
+    grid.append(empty);
   }
   for(const p of rows){
     const card=el('article','photo');card.dataset.id=p.id;card.setAttribute('role','option');
@@ -97,33 +103,6 @@ export function setThumbnailSize(value){
   $('#thumb-size').value=state.thumbSize;$('#gallery').style.setProperty('--thumb-size',state.thumbSize+'px');
   clearTimeout(setThumbnailSize.timer);setThumbnailSize.timer=setTimeout(()=>api('save_settings',{thumbnail_size:state.thumbSize}).catch(error),500);
 }
-let viewerScale=1,viewerX=0,viewerY=0,viewerToken=0;
-function transform(){const im=$('#viewer-image');im.style.transform=`translate(${viewerX}px,${viewerY}px) scale(${viewerScale})`}
-export function fitViewer(){const im=$('#viewer-image'),canvas=$('#viewer-canvas');viewerScale=Math.min(canvas.clientWidth/Math.max(im.naturalWidth,1),canvas.clientHeight/Math.max(im.naturalHeight,1),1);viewerX=0;viewerY=0;transform()}
-export async function openViewer(id){
-  const p=visible().find(p=>p.id===id);if(!p)return;
-  state.current=id;inspectorHook();const token=++viewerToken;
-  $('#viewer-name').textContent=p.stem;$('#viewer-image').hidden=true;$('#viewer-error').textContent='正在读取大图…';
-  if(!$('#viewer').open)$('#viewer').showModal();
-  try{
-    const result=await preview(p,state.stage==='exports'&&state.view==='library'?'export':'preview',state.view==='sd'?state.scanId:null);
-    if(token!==viewerToken)return;
-    if(!result.url){$('#viewer-error').textContent=result.error||'无法预览';return}
-    const im=$('#viewer-image');im.onload=()=>{if(token!==viewerToken)return;im.hidden=false;$('#viewer-error').textContent='';fitViewer()};im.src=result.url;
-  }catch(e){$('#viewer-error').textContent=e.message}
-}
 export function setupViewer(){
-  const canvas=$('#viewer-canvas');
-  $('#viewer-close').onclick=()=>{$('#viewer').close();viewerToken++};
-  const zoom=factor=>{viewerScale=Math.max(.02,Math.min(16,viewerScale*factor));transform()};
-  $('#viewer-in').onclick=()=>zoom(1.25);$('#viewer-out').onclick=()=>zoom(.8);$('#viewer-fit').onclick=fitViewer;
-  $('#viewer-actual').onclick=()=>{viewerScale=1;viewerX=0;viewerY=0;transform()};
-  const step=delta=>{const rows=visible(),i=rows.findIndex(p=>p.id===state.current);if(rows[i+delta])openViewer(rows[i+delta].id)};
-  $('#viewer-prev').onclick=()=>step(-1);$('#viewer-next').onclick=()=>step(1);
-  canvas.addEventListener('wheel',e=>{e.preventDefault();zoom(e.deltaY<0?1.15:1/1.15)},{passive:false});
-  let pan=null;canvas.onpointerdown=e=>{if(e.button!==0)return;pan={x:e.clientX,y:e.clientY,ox:viewerX,oy:viewerY};canvas.setPointerCapture(e.pointerId)};
-  canvas.onpointermove=e=>{if(!pan)return;viewerX=pan.ox+e.clientX-pan.x;viewerY=pan.oy+e.clientY-pan.y;transform()};
-  canvas.onpointerup=()=>pan=null;canvas.onpointercancel=()=>pan=null;
-  document.addEventListener('keydown',e=>{if(!$('#viewer').open)return;if(e.key==='ArrowLeft')step(-1);if(e.key==='ArrowRight')step(1)});
-  window.addEventListener('resize',()=>{if($('#viewer').open)fitViewer()});
+  attachViewer({selection:()=>{syncSelection();inspectorHook()},closed:changed=>{if(changed&&state.onlySelected)renderGallery();syncSelection();inspectorHook()}});
 }

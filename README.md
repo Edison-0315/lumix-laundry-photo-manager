@@ -1,42 +1,36 @@
-# LUMIX 洗衣机管理器 0.7
+# LUMIX 洗衣机管理器 · Windows 0.8.0
 
-面向摄影师的 Windows 11 本机照片分类与修图管理工具。先在 SD 卡选片，再按活动、人物和修图阶段整理照片，关联 JPEG、RAW 与成片。
+面向摄影师的本地照片管理工具。支持从存储卡和本地目录选片，按活动与人物整理照片，关联 JPEG 和 RAW，并与本机 Photoshop 配合使用。
 
-**[下载最新版本](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/latest)** · **[全部版本](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases)** · **[完整使用说明](docs/使用说明.md)**
+[下载 Windows 便携包](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/download/v0.8.0/LUMIX-Photo-Manager-Windows-0.8.zip)　·　[本版附件与校验](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/tag/v0.8.0)　·　[Windows 版本历史](https://github.com/Edison-0315/lumix-laundry-photo-manager/blob/main/docs/Windows-版本历史.md)
 
-## 功能宣传
+这是历史版本，供回顾或对照使用。请使用单独的照片库副本试用旧版，避免用旧版直接打开新版照片库。
 
-[![功能宣传片预览](https://github.com/Edison-0315/lumix-laundry-photo-manager/raw/refs/heads/main/docs/media/preview.gif)](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/download/v0.7.0/LUMIX-Photo-Manager-Promo-1080p60.mp4)
+## 本版更新
 
-[观看或下载完整宣传片（含片头，43.5 秒，1080p60，无音乐）](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/download/v0.7.0/LUMIX-Photo-Manager-Promo-1080p60.mp4)
+- 打开大图后，滚轮围绕鼠标指向的位置缩放，左右键翻到下一张时先显示完整构图。
+- 可在预览中直接勾选或取消，回到网格后继续使用刚才的选择。补充读取失败重试和拖动边界处理。
 
-## 使用
+## 快速开始
 
-1. 在 Releases 下载对应版本的 Windows ZIP，完整解压后运行程序。
-2. 先建立照片库与活动，在“选片”中选择来源并导入所选照片。
-3. 使用本机人脸分组管理人物相册，检查“待分类”；通过自定义路径关联 Photoshop。
-4. 按“选出原片 → 已修原片 → 成片”管理进度，再自行通过微信等方式分享。
+1. 在 Windows 11 上下载 `LUMIX-Photo-Manager-Windows-0.8.zip`。完整解压到新目录，保留同目录下的 `_internal` 文件夹。
+2. 退出旧版，双击 `洗衣机管理器.exe`。界面依赖 Microsoft Edge WebView2 Runtime。
+3. 打开或新建本地照片库。先选择来源浏览照片，勾选后导入。导入会复制文件，存储卡上的原件保持原样。
 
-来源 SD 卡只读，导入复制文件。正常使用不联网、不上传照片。Windows 便携包无需 Python，需要 Microsoft Edge WebView2 Runtime。旧版本界面名称和功能范围以该版本使用说明为准。
+更多操作见 [使用说明](docs/使用说明.md)。
 
-## 版本下载
+## 从源码运行
 
-0.1–0.5 使用原名称“片集”，0.6 起更名“洗衣机管理器”。每个发布页保留对应 Windows 程序包、源码包和 SHA-256 校验值。
+使用 Python 3.12 x64。先创建虚拟环境，再运行以下 PowerShell 命令。
 
-| 版本 | 主要更新 | 发布页 |
-|---|---|---|
-| 0.1 | 首个 Windows 便携版：选片、导入、本机人脸分组、Photoshop 关联和原片归档。 | [下载](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/tag/v0.1.0) |
-| 0.2 | 优化选片取消、批量选择和缩略图；补全文件夹浏览、成片标记及导入流程。 | [下载](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/tag/v0.2.0) |
-| 0.3 | 支持 JPEG/RAW 分目录读取，增加照片库管理和照片删除入口。 | [下载](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/tag/v0.3.0) |
-| 0.4 | 隔离不可读 SD 条目，补全活动创建、人物管理与人物文件夹浏览。 | [下载](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/tag/v0.4.0) |
-| 0.5 | 完善回收站永久删除、多选、侧栏导航、人物文件夹示例与返回功能。 | [下载](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/tag/v0.5.0) |
-| 0.6 | 更新洗衣机管理器品牌、活动删除、导入活动选择、照片参数与格式徽标。 | [下载](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/tag/v0.6.0) |
-| 0.7 | 清理托管空目录，支持照片库回收删除，更新圆角与磨砂界面。 | [下载](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/tag/v0.7.0) |
+```powershell
+python -m pip install -r requirements-dev.txt
+python packaging/fetch_models.py
+python run.py
+```
 
-## 源码开发
+模型文件来自上游项目，下载时会核对校验值。Windows 打包脚本位于 `packaging/build.ps1`。第三方软件和模型许可见 [第三方声明](THIRD-PARTY-NOTICES.md) 与 [许可证目录](licenses/)。
 
-Python 3.12 x64；安装 requirements-dev.txt 后运行 python run.py。重新打包前用 python packaging/fetch_models.py 下载并校验模型。运行测试使用 python -m pytest，Windows 打包脚本为 packaging/build.ps1。
+源码来自当时的独立源码包。早期版本的 Python 内部版本常量沿用了 0.7.0，发布编号以原始交付包和项目配置为准。
 
-第三方依赖与模型许可见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) 和 licenses/。宣传片中公开示例照片的来源见 docs/media/materials.md。
-
-由 Edison-0315 制作。LUMIX 字标用于本项目的个人设计展示，本项目与 Panasonic / LUMIX 无官方隶属关系。
+由 Edison-0315 制作。LUMIX 字标用于个人设计展示，本项目与 Panasonic / LUMIX 无官方隶属关系。

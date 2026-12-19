@@ -2,8 +2,8 @@ import {state,$,assets,el,button,error,toast} from './store.js';
 import {api} from './api.js';
 
 export function modal(title){
-  const dialog=$('#modal'),body=$('#modal-content');body.replaceChildren(el('h2','',title));
-  const content=el('div'),err=el('div','field-error'),buttons=el('div','buttons');body.append(content,err,buttons);
+  const dialog=$('#modal'),body=$('#modal-content'),heading=el('h2','',title);heading.id='modal-title';dialog.setAttribute('aria-labelledby',heading.id);body.replaceChildren(heading);
+  const content=el('div'),err=el('div','field-error'),buttons=el('div','buttons');err.setAttribute('role','alert');body.append(content,err,buttons);
   buttons.append(button('取消',()=>dialog.close()));
   if(!dialog.open)dialog.showModal();
   const submit=(text,fn)=>{
