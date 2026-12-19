@@ -1,3 +1,4 @@
+const artifact=require('./helpers/artifact.cjs');
 const {chromium}=require('playwright'),{PNG}=require('pngjs');
 const http=require('http'),fs=require('fs'),path=require('path'),assert=require('assert');
 const root=path.resolve(__dirname,'../pianji/ui');
@@ -11,7 +12,7 @@ const server=http.createServer((req,res)=>{const file=path.resolve(root,'.'+new 
    const photos=Array.from({length:60},(_,i)=>({id:'p'+i,activity_id:'a',person_id:'u',stem:'漫展照片_'+i,captured_at:'2026-11-01T10:00:00',edited:i%2,assets:[{id:'f'+i,kind:'jpeg',path:'C:/测试库/'+i+'.jpg'}]}));const ok=data=>({ok:true,data});
    window.pywebview={api:{get_settings:async()=>ok({library_available:true,library:'C:/测试库'}),list_activities:async()=>ok([{id:'a',name:'秋日漫展'}]),list_people:async()=>ok([{id:'u',name:'待分类',role:'unclassified'},{id:'g',name:'合照',role:'group'}]),list_photos:async()=>ok(photos),get_preview:async()=>ok({url}),get_photo_details:async()=>ok({files:[],total_bytes:12345}),save_settings:async()=>ok({})}};
   });
-  try{await p.goto(`http://127.0.0.1:${server.address().port}/index.html`);await p.locator('#choose-source:not([disabled])').waitFor();await fn(p);assert.deepEqual(errors,[]);console.log('PASS '+name)}catch(e){failed++;console.error('FAIL '+name+': '+e.message);await p.screenshot({path:path.resolve(__dirname,'../../../work/v09-'+name.replace(/[^a-z0-9]/gi,'-')+'.png')})}finally{await p.close()}
+  try{await p.goto(`http://127.0.0.1:${server.address().port}/index.html`);await p.locator('#choose-source:not([disabled])').waitFor();await fn(p);assert.deepEqual(errors,[]);console.log('PASS '+name)}catch(e){failed++;console.error('FAIL '+name+': '+e.message);await p.screenshot({path:artifact('v09-'+name.replace(/[^a-z0-9]/gi,'-')+'.png')})}finally{await p.close()}
  }
  await check('actual rim refraction',async p=>{
   await p.evaluate(async()=>{

@@ -1,3 +1,4 @@
+const artifact=require('./helpers/artifact.cjs');
 const {chromium}=require('playwright'),http=require('http'),fs=require('fs'),path=require('path'),assert=require('assert');
 const root=path.resolve(__dirname,'../pianji/ui');
 const server=http.createServer((req,res)=>{const f=path.resolve(root,'.'+new URL(req.url,'http://localhost').pathname);if(!f.startsWith(root+path.sep)){res.writeHead(403).end();return}try{res.setHeader('Content-Type',{'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml'}[path.extname(f)]||'application/octet-stream');res.end(fs.readFileSync(f))}catch{res.writeHead(404).end()}});
@@ -11,7 +12,7 @@ const server=http.createServer((req,res)=>{const f=path.resolve(root,'.'+new URL
    const url='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"><rect width="600" height="800" fill="#5b869a"/><circle cx="260" cy="250" r="180" fill="#a35b62"/></svg>');
    window.pywebview={api:{get_settings:async()=>ok({library_available:true,library:'C:/测试/漫展照片库',thumbnail_size:240}),list_activities:async()=>ok([{id:'a',name:'秋日漫展'}]),list_people:async()=>ok(people),list_photos:async()=>ok(photos),get_preview:async()=>ok({url}),get_photo_details:async()=>ok({files:[]}),save_settings:async()=>ok({}),choose_source:async()=>ok({token:'sd',path:'E:/DCIM'}),scan:async()=>ok({task_id:'scan'}),get_task:async()=>ok({status:'succeeded',result:{scan_id:'sd',photos:photos.map((p,i)=>({...p,relative_dir:'场次/组'+i,files:p.assets}))}})}};
   });
-  try{await p.goto(`http://127.0.0.1:${server.address().port}/index.html`);await p.locator('#choose-source:not([disabled])').waitFor();await p.locator('.sidebar>.lens-backdrop').waitFor();await p.waitForTimeout(500);await fn(p);assert.deepEqual(errors,[]);console.log('PASS '+name)}catch(e){failed++;console.error('FAIL '+name+': '+e.message);await p.screenshot({path:path.resolve(__dirname,'../../../work/v012-'+name.replace(/[^a-z0-9]/gi,'-')+'.png')})}finally{await p.close()}
+  try{await p.goto(`http://127.0.0.1:${server.address().port}/index.html`);await p.locator('#choose-source:not([disabled])').waitFor();await p.locator('.sidebar>.lens-backdrop').waitFor();await p.waitForTimeout(500);await fn(p);assert.deepEqual(errors,[]);console.log('PASS '+name)}catch(e){failed++;console.error('FAIL '+name+': '+e.message);await p.screenshot({path:artifact('v012-'+name.replace(/[^a-z0-9]/gi,'-')+'.png')})}finally{await p.close()}
  }
 
  const library=async p=>{await p.locator('[data-view=library]').click();await p.locator('.person-folder').first().waitFor()};

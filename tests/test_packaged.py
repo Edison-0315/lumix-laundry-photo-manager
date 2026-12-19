@@ -16,6 +16,13 @@ def test_packaged_manifest():
     assert all((resources/'pianji/ui'/name).is_file() for name in ('glass.js','glass-optics.js','chrome-motion.js'))
     assert all((resources/'pianji/ui'/name).is_file() for name in ('pearl.css','sidebar-motion.js'))
     assert (resources/'pianji/ui/workspace-motion.js').is_file()
+    # Every nested module must be delivered, with the exact verified source bytes.
+    source_ui=Path(__file__).resolve().parents[1]/'pianji/ui'
+    for source in source_ui.rglob('*'):
+        if source.is_file():
+            bundled=resources/'pianji/ui'/source.relative_to(source_ui)
+            assert bundled.is_file(),f'Missing UI resource: {bundled}'
+            assert bundled.read_bytes()==source.read_bytes(),f'Stale UI resource: {bundled}'
     assert (resources/'THIRD-PARTY-NOTICES.md').is_file()
     assert (resources/'licenses').is_dir()
     manifest=json.loads((resources/'models/manifest.json').read_text(encoding='utf-8'))

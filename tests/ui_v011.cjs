@@ -1,3 +1,4 @@
+const artifact=require('./helpers/artifact.cjs');
 const {chromium}=require('playwright'),http=require('http'),fs=require('fs'),path=require('path'),assert=require('assert');
 const root=path.resolve(__dirname,'../pianji/ui');
 const server=http.createServer((req,res)=>{const f=path.resolve(root,'.'+new URL(req.url,'http://localhost').pathname);if(!f.startsWith(root+path.sep)){res.writeHead(403).end();return}try{res.setHeader('Content-Type',{'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml'}[path.extname(f)]||'application/octet-stream');res.end(fs.readFileSync(f))}catch{res.writeHead(404).end()}});
@@ -11,12 +12,12 @@ const server=http.createServer((req,res)=>{const f=path.resolve(root,'.'+new URL
    const url='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"><rect width="600" height="800" fill="#5b869a"/><circle cx="260" cy="250" r="180" fill="#a35b62"/></svg>');
    window.pywebview={api:{get_settings:async()=>ok({library_available:true,library:'C:/测试/漫展照片库',thumbnail_size:240}),list_activities:async()=>ok([{id:'a',name:'秋日漫展'}]),list_people:async()=>ok(people),list_photos:async()=>ok(photos),get_preview:async()=>ok({url}),get_photo_details:async()=>ok({files:[]}),save_settings:async()=>ok({})}};
   });
-  try{await p.goto(`http://127.0.0.1:${server.address().port}/index.html`);await p.locator('#choose-source:not([disabled])').waitFor();await p.locator('.sidebar>.lens-backdrop').waitFor();await p.waitForTimeout(500);await fn(p);assert.deepEqual(errors,[]);console.log('PASS '+name)}catch(e){failed++;console.error('FAIL '+name+': '+e.message);await p.screenshot({path:path.resolve(__dirname,'../../../work/v011-'+name.replace(/[^a-z0-9]/gi,'-')+'.png')})}finally{await p.close()}
+  try{await p.goto(`http://127.0.0.1:${server.address().port}/index.html`);await p.locator('#choose-source:not([disabled])').waitFor();await p.locator('.sidebar>.lens-backdrop').waitFor();await p.waitForTimeout(500);await fn(p);assert.deepEqual(errors,[]);console.log('PASS '+name)}catch(e){failed++;console.error('FAIL '+name+': '+e.message);await p.screenshot({path:artifact('v011-'+name.replace(/[^a-z0-9]/gi,'-')+'.png')})}finally{await p.close()}
  }
  const trace=async p=>p.evaluate(()=>{window.frames=[];return new Promise(resolve=>{document.querySelector('.sidebar nav').addEventListener('pointerdown',()=>{const start=performance.now();function sample(t){const lens=document.querySelector('.sidebar nav .sidebar-selection'),active=document.querySelector('.sidebar nav .active');frames.push({t:t-start,y:lens.getBoundingClientRect().y,target:active.getBoundingClientRect().y});if(t-start<900)requestAnimationFrame(sample);else resolve(frames)}requestAnimationFrame(sample)},{once:true,capture:true})})});
  await check('nav has continuous intermediate frames',async p=>{
   const before=await p.locator('.sidebar nav .sidebar-selection').boundingBox();const sampling=trace(p);await p.locator('[data-view=library]').click();const frames=await sampling,after=await p.locator('.sidebar nav .active').boundingBox(),distance=after.y-before.y;
-  fs.writeFileSync(path.resolve(__dirname,'../../../work/v011-nav-before.json'),JSON.stringify(frames));
+  fs.writeFileSync(artifact('v011-nav-before.json'),JSON.stringify(frames));
   const intermediate=frames.filter(f=>f.y>before.y+2&&f.y<after.y-2);assert(intermediate.length>=5,'need at least five visible intermediate frames, got '+intermediate.length);let prior=before.y;for(const frame of frames){assert(Math.abs(frame.y-prior)<Math.abs(distance)*.55,'navigation must not jump to target after layout observer');prior=frame.y}assert(Math.abs(frames.at(-1).y-after.y)<1,'navigation settles at current row');
   const settled=await p.locator('.sidebar nav .sidebar-selection').boundingBox();assert(Math.abs(settled.height-after.height)<.1,'press feedback must not leave a shortened selection film');
  });

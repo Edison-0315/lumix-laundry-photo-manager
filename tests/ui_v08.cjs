@@ -1,3 +1,4 @@
+const artifact=require('./helpers/artifact.cjs');
 const {chromium}=require('playwright');
 const http=require('http'),fs=require('fs'),path=require('path'),assert=require('assert');
 const root=path.resolve(__dirname,'../pianji/ui');
@@ -22,7 +23,7 @@ const failures=[];
    }};
   });
   try{await p.goto(`http://127.0.0.1:${server.address().port}/index.html`);await p.locator('#choose-source').click();await p.locator('.photo').first().waitFor();await fn(p);assert.deepEqual(errors,[]);console.log('PASS '+name)}
-  catch(e){failures.push(name+': '+e.message);console.error('FAIL '+name+': '+e.message);await p.screenshot({path:path.resolve(__dirname,'../../../work/v08-'+name.replace(/[^a-z0-9]/gi,'-')+'.png')})}
+  catch(e){failures.push(name+': '+e.message);console.error('FAIL '+name+': '+e.message);await p.screenshot({path:artifact('v08-'+name.replace(/[^a-z0-9]/gi,'-')+'.png')})}
   finally{await p.close()}
  }
  const open=async(p,id='a')=>{await p.locator(`.photo[data-id="${id}"]`).dblclick();await p.locator('#viewer-image:not([hidden])').waitFor();await p.waitForTimeout(280)};
