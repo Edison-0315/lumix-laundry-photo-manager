@@ -1,4 +1,5 @@
 import {api} from './api.js';
+import {maintenancePanel} from './features/maintenance.js';
 import {state,el,button,resetLibrarySelection,toast} from './store.js';
 import {modal} from './core/modal.js';
 import {invalidateLibraryPreviews} from './previews.js';
@@ -62,6 +63,9 @@ export async function libraryDialog(refresh){
     const showHome=()=>{
       m.content.replaceChildren(el('p','','每个照片库独立保存照片、人物和活动。可以按年份或项目分库。'));
       const actions=el('div','manager-actions');actions.append(button('新建照片库',showCreate,'primary'),button('打开已有照片库',run(()=>changeLibrary(async()=>activate(await api('choose_library')))),'outline'));m.content.append(actions,el('h3','','最近照片库'));
+      if(state.settings.library_available&&window.pywebview?.api?.library_maintenance){
+        actions.append(button('照片库维护',()=>maintenancePanel(m,run,showHome,refresh),'outline'));
+      }
       for(const item of recent){
         const row=el('div','library-row'),text=el('div');text.append(el('strong','',item.name+(item.current?' · 当前':'')),el('div','path',item.path));if(!item.available)text.append(el('div','warning small','磁盘未连接或照片库已移动'));
         row.append(text);

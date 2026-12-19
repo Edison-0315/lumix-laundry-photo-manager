@@ -65,6 +65,26 @@ def run(root):
             wait(check(bridge.trash_photos([p['id']]))['task_id'])
             assert len(check(bridge.list_photos({'trashed':True})))==1
             assert not any(row['id']==p['id'] for row in check(bridge.list_photos({})))
+            from .library import Library
+            from .services import maintenance
+            original_dialog=bridge._dialog
+            try:
+                for kind in ('metadata','full'):
+                    bridge._dialog=lambda _:str(root)
+                    backup=check(bridge.library_maintenance(kind))
+                    locations=iter([backup,str(root)])
+                    bridge._dialog=lambda _:next(locations)
+                    restored=Library(check(bridge.library_maintenance('restore')))
+                    try:
+                        assert not maintenance.check(restored,True)['issues']
+                        assert not restored.restore_photos([p['id']])['errors']
+                        assert restored.catalog.photo(p['id'])['primary_export_id']
+                        assert len(check(bridge.list_photos({'trashed':True})))==1
+                    finally:
+                        restored.close()
+                    result['checks'].append('packaged '+kind+' backup restores into independent library')
+            finally:
+                bridge._dialog=original_dialog
             wait(check(bridge.restore_photos([p['id']]))['task_id'])
             assert bridge._lib.catalog.photo(p['id'])['primary_export_id']==p['primary_export_id']
             assert all(Path(a['path']).is_file() for a in bridge._lib.catalog.photo(p['id'])['assets'])

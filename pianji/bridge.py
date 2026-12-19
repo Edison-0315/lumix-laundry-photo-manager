@@ -37,6 +37,7 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge, PickBridge):
         self._dialog = dialog
         self._window = None
         self._grants = {}
+        self._missing_plan = None
         self._scans = {}
         self._review_scans = {}
         self._review_condition = threading.Condition()
@@ -395,6 +396,42 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge, PickBridge):
         return self._submit(
             "删除活动", lambda c, p: lib.delete_activity(activity_id, c, p)
         )
+
+    @api
+    def library_maintenance(self, action, token=None):
+        from .services import maintenance
+        lib = self._library()
+        if action in ('cache', 'clear'):
+            return self._cache.maintenance(action == 'clear')
+        self._check_switch()
+        if action in ('quick', 'deep'):
+            return maintenance.check(lib, action == 'deep')
+        if action == 'recover':
+            pending, self._missing_plan = self._missing_plan, None
+            if not pending or pending[:2] != (lib, token):
+                raise ValueError('请重新查找缺失文件')
+            return maintenance.recover(lib, pending[2])
+        if action not in ('locate','restore','full','metadata'):
+            raise ValueError('未知维护操作')
+        folder = self._pick('export_folder')
+        if not folder:
+            return None
+        if self._lib is not lib:
+            raise ValueError('照片库已切换')
+        if action == 'locate':
+            plan = maintenance.locate(lib, folder)
+            key = uid()
+            self._missing_plan = (lib, key, plan)
+            return dict(token=key, **plan)
+        blocked = [*self._grants.values(), *self._settings.get('recent_libraries', [])]
+        if action == 'restore':
+            parent = self._pick('export_folder')
+            if not parent:
+                return None
+            if self._lib is not lib:
+                raise ValueError('照片库已切换')
+            return maintenance.restore(lib, folder, parent, blocked)
+        return maintenance.backup(lib, folder, action == 'full', blocked)
 
     @api
     def set_person_note(self, ident, role, memo):

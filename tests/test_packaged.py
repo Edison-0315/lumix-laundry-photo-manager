@@ -10,7 +10,7 @@ def test_packaged_manifest():
     assert (root/'洗衣机管理器.exe').is_file()
     resources=root/'_internal'
     assert (resources/'pianji/ui/index.html').is_file()
-    for name in ('delivery.js','smart-albums.js'):
+    for name in ('delivery.js','smart-albums.js','maintenance.js'):
         assert (resources/'pianji/ui/features'/name).is_file()
     assert (resources/'pianji/ui/lumix.ico').is_file()
     assert (resources/'pianji/ui/glass.css').is_file() and (resources/'pianji/ui/icons.js').is_file()

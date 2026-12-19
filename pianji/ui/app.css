@@ -13,3 +13,11 @@
 /* 0.6: compact controls, visible trash destination and photographic metadata. */
 .brand{width:auto;font-size:18px;gap:12px}.brandmark{width:60px;height:28px;object-fit:contain}.icon-button{width:44px;height:44px;padding:10px}.icon-button svg,.trash-nav svg{width:22px;height:22px;flex:none}.trash-nav{justify-content:flex-start;color:#ffb6b6;background:#7e30312e;border:1px solid #d864645e;min-height:44px}.trash-nav:hover{background:#933d3d48;border-color:#df8585}.inspector .large-thumb{position:relative;cursor:zoom-in}.format-chip{position:absolute;right:10px;bottom:10px;padding:5px 9px;border-radius:7px;border:1px solid #ffffff40;background:#20232b99;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);color:#fff;font-size:11px;font-weight:600;letter-spacing:.04em;white-space:nowrap;box-shadow:0 2px 10px #0003;pointer-events:none}.inspector dd{white-space:pre-line;line-height:1.55}.inspector dl{grid-template-columns:65px minmax(0,1fr)}
 
+/* Library maintenance reuses the existing glass dialog and its scrolling surface. */
+.maintenance-panel section{padding:13px 0;border-bottom:1px solid #ffffff18}
+.maintenance-panel .muted{line-height:1.55;margin:4px 0}
+.maintenance-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:9px}
+.maintenance-report:not(:empty){margin-top:12px;background:#9dcaff10;border-radius:13px;padding:12px;overflow-wrap:anywhere}
+.maintenance-list{max-height:21vh;overflow:auto;user-select:text;margin-top:6px}
+.maintenance-list>div{padding:5px 0;line-height:1.5}
+.maintenance-report button{margin-top:10px}

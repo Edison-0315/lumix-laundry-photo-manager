@@ -1,6 +1,7 @@
 from pathlib import Path
 from io import BytesIO
 import hashlib
+import re
 import threading
 import weakref
 import os
@@ -67,8 +68,26 @@ class PreviewCache:
             return PreviewResult(str(path),content=content)
         except Exception as e: return PreviewResult(error=str(e))
 
+    def _generated(self):
+        if self.root.is_symlink() or self.root.is_junction():
+            raise ValueError('缓存目录不能是链接')
+        return [p for p in self.root.glob('*.jpg') if re.fullmatch('[0-9a-f]{64}',p.stem)
+                and not p.is_symlink() and p.is_file()]
+
+    def maintenance(self, clear=False):
+        with self.lock:
+            removed = 0
+            if clear:
+                for p in self._generated():
+                    if p.stem not in self._keys:
+                        p.unlink(missing_ok=True)
+                        removed += 1
+            files = self._generated()
+            self._bytes = sum(p.stat().st_size for p in files)
+            return dict(count=len(files), bytes=self._bytes, removed=removed)
+
     def _prune(self):
-        entries=sorted(self.root.glob('*.jpg'),key=lambda p:p.stat().st_mtime)
+        entries=sorted(self._generated(),key=lambda p:p.stat().st_mtime)
         total=sum(p.stat().st_size for p in entries)
         for p in entries:
             if total<=self.limit: break
