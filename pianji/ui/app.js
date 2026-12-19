@@ -10,7 +10,7 @@ import { setupWorkspace } from "./features/workspace.js";
 import { createEditTaskController } from "./features/edit-task.js";
 import { createCullingController } from "./features/culling.js";
 import { setupCompare } from "./features/compare.js";
-import { syncSelection } from "./gallery.js";
+import { syncSelection, restoreGalleryScroll } from "./gallery.js";
 import { onBeforeLibraryChange } from "./library-manager.js";
 import { createIdentitiesController } from "./features/identities.js";
 import { createAllPhotosController } from "./features/all-photos.js";
@@ -23,7 +23,7 @@ const tasks = createTaskController({
 });
 const editTasks = createEditTaskController({refresh, render: () => render(), closeCompare: () => compare.close()});
 const identities = createIdentitiesController({refresh, render: () => render()});
-const allPhotos = createAllPhotosController({refresh});
+const allPhotos = createAllPhotosController({refresh,render:()=>render()});
 const renderInspector = createInspector({ refresh, start: tasks.start, editTasks });
 const culling = createCullingController({refresh, render: () => render(), renderInspector});
 onBeforeLibraryChange(culling.beforeLibraryChange);
@@ -37,12 +37,24 @@ const render = setupWorkspace({ refresh, renderInspector, ...tasks, sidebar, edi
 
 let refreshRevision = 0;
 async function refresh(options = null) {
+  if(options?.navigationOnly){
+    const draw=()=>{render();if(options.scroll!==undefined)restoreGalleryScroll(options.scroll)};
+    return options.folderReturn?leaveWorkspaceFolder(options.folderReturn,draw):draw();
+  }
   const ticket = ++refreshRevision, navigation = state.navigationRevision, view = state.view;
   let library = state.settings.library, activity = state.activity, identity = state.identityId;
   const libraryScope = state.libraryScope;
-  const isCurrent = () => ticket === refreshRevision && navigation === state.navigationRevision &&
+  let retryQueued=false;
+  const isCurrent = () => {
+    // Cached navigation must not discard a concurrent import/edit-task refresh.
+    // Re-read in the latest scope; never publish the obsolete scope's results.
+    if(ticket===refreshRevision&&library===state.settings.library&&navigation!==state.navigationRevision&&!retryQueued){
+      retryQueued=true;queueMicrotask(()=>{if(ticket===refreshRevision&&library===state.settings.library)refresh().catch(error)});
+    }
+    return ticket === refreshRevision && navigation === state.navigationRevision &&
     library === state.settings.library && view === state.view &&
     activity === state.activity && identity === state.identityId && libraryScope === state.libraryScope;
+  };
   const settings = await api("get_settings");
   if (!isCurrent()) return;
   state.settings = settings;
@@ -109,7 +121,7 @@ async function refresh(options = null) {
     if (!isCurrent()) return;
     render();
     editTasks.renderStatus();
-    if (options?.scroll !== undefined) $("#gallery").scrollTop = options.scroll;
+    if (options?.scroll !== undefined) restoreGalleryScroll(options.scroll);
   };
   if (options?.folderReturn)
     return leaveWorkspaceFolder(options.folderReturn, draw);

@@ -17,6 +17,7 @@ import { newActivityDialog } from "./import-dialogs.js";
 import { managePeopleDialog, deletePeopleDialog } from "./people-dialogs.js";
 import { deleteActivityDialog } from "./trash-dialogs.js";
 import {syncSidebar} from '../sidebar-motion.js';
+import {api} from '../api.js';
 
 export function createSidebar({ refresh, render, start }) {
   const safe =
@@ -33,7 +34,11 @@ export function createSidebar({ refresh, render, start }) {
     return b;
   }
   async function openActivity(id) {
-    beginNavigation();
+    if(state.view==='library'&&state.libraryScope==='activity'&&!state.identityId&&state.activity===id&&state.person==='all'&&state.stage==='all'&&state.browse==='folders'){beginNavigation();return;}
+    const navigation=beginNavigation(),library=state.settings.library;
+    const people=state.activity===id?state.people:state.allPeople.filter(p=>p.activity_id===id);
+    const nextPeople=people.length?people:await api('list_people',id);
+    if(navigation!==state.navigationRevision||library!==state.settings.library)return;
     if (
       state.identityId || state.activity !== id ||
       state.view !== "library" ||
@@ -50,9 +55,11 @@ export function createSidebar({ refresh, render, start }) {
     state.stage = "all";
     state.browse = "folders";
     state.view = "library";
-    await refresh();
+    state.people=nextPeople;
+    render();
   }
   async function openPerson(id, returnFolder = null) {
+    if(!returnFolder&&state.view==='library'&&state.libraryScope==='activity'&&!state.identityId&&state.person===id&&state.stage==='all'&&state.browse===(id==='all'?'folders':'photos')){beginNavigation();return;}
     beginNavigation();
     const layout = id === "all" ? "folders" : "photos";
     if (
@@ -81,7 +88,10 @@ export function createSidebar({ refresh, render, start }) {
       toast("请先创建或打开照片库");
       return;
     }
-    newActivityDialog(async (activity) => openActivity(activity.id));
+    newActivityDialog(async (activity) => {
+      await openActivity(activity.id);
+      await refresh();
+    });
   }
   function chooseFolder(path, returnFolder = null) {
     beginNavigation();

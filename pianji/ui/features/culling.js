@@ -2,7 +2,7 @@ import { state, $, el, button, visible, visibleStacks, selected, libraryFolderMo
 import { api } from '../api.js';
 import { modal, field } from '../core/modal.js';
 import { remember, beginNavigation } from '../navigation.js';
-import { onCulling, renderGallery } from '../gallery.js';
+import { onCulling, renderGallery, restoreGalleryScroll } from '../gallery.js';
 import {readAllPeople} from './all-photos.js';
 import {attachToolGlass} from '../chrome-motion.js';
 
@@ -54,7 +54,7 @@ export function createCullingController({ refresh, render, renderInspector }) {
     // Preview/compare own stable launch sequences until closing.
     if (!$('#viewer').open && !$('#compare')?.open) {
       const scroll = $('#gallery').scrollTop;
-      renderGallery(); $('#gallery').scrollTop = scroll; renderInspector();
+      renderGallery(); restoreGalleryScroll(scroll); renderInspector();
     }
   }
   async function sync() {
@@ -160,18 +160,24 @@ export function createCullingController({ refresh, render, renderInspector }) {
     const failed = results.filter(r => r.status === 'rejected').length;
     if (failed) throw Error(`${failed} 张评分未保存，请重试`);
   }
+  let ratingTemplate;
   function renderRating(photo) {
     if (!available()) return null;
-    const box = el('div', 'photo-rating'); box.dataset.photoId = photo.id;
+    if(!ratingTemplate){
+      ratingTemplate=el('div','photo-rating');
+      for(let n=1;n<=5;n++){
+        const b=el('button','rating-star');b.type='button';b.dataset.rating=n;b.title=`${n} 星（再次点击清除）`;b.setAttribute('aria-label',`${n} 星`);
+        const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+        const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d','m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z');svg.append(path);b.append(svg);ratingTemplate.append(b);
+      }
+      ratingTemplate.append(el('span','rating-state'));
+    }
+    const box=ratingTemplate.cloneNode(true);box.dataset.photoId=photo.id;
     box.setAttribute('role', 'group'); box.setAttribute('aria-label', '照片评分：' + photo.stem);
-    for (let n = 1; n <= 5; n++) {
-      const b = button('', e => { e.stopPropagation(); safe(() => rate(photo.id, (photo.rating || 0) === n ? 0 : n))(); }, 'rating-star');
-      b.dataset.rating = n; b.title = `${n} 星（再次点击清除）`; b.setAttribute('aria-label', `${n} 星`);
-      const svg = document.createElementNS('http://www.w3.org/2000/svg','svg'); svg.setAttribute('viewBox','0 0 24 24'); svg.setAttribute('aria-hidden','true');
-      const path = document.createElementNS(svg.namespaceURI,'path'); path.setAttribute('d','m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z'); svg.append(path); b.append(svg); box.append(b);
+    for (const b of box.querySelectorAll('button')) {const n=Number(b.dataset.rating);
       b.classList.toggle('filled', n <= (photo.rating || 0)); b.setAttribute('aria-pressed', String(n === (photo.rating || 0)));
     }
-    const status = el('span','rating-state'); box.append(status);
+    box.addEventListener('click',e=>{const b=e.target.closest('[data-rating]');if(!b)return;e.stopPropagation();const n=Number(b.dataset.rating);safe(()=>rate(photo.id,(photo.rating||0)===n?0:n))()});
     box.addEventListener('dblclick', e => e.stopPropagation());
     return box;
   }

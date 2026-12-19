@@ -41,6 +41,7 @@ import { remember, goBack, beginNavigation } from "../navigation.js";
 import { decorateControls } from "../icons.js";
 import { syncChrome } from "../chrome-motion.js";
 import {prepareSidebarDetails} from '../sidebar-motion.js';
+import {api} from '../api.js';
 import {
   enterWorkspaceFolder,
   stopWorkspaceTransition,
@@ -153,9 +154,17 @@ export function setupWorkspace({
   }
   document.querySelectorAll("[data-view]").forEach(
     (b) =>
-      (b.onclick = () => {
-        beginNavigation();
+      (b.onclick = safe(async() => {
         const leaveAll=b.dataset.view==='library'&&state.libraryScope==='all';
+        if(state.view===b.dataset.view&&!leaveAll){beginNavigation();return;}
+        const navigation=beginNavigation(),library=state.settings.library;
+        const nextActivity=leaveAll||!state.activity?state.activities[0]?.id||null:state.activity;
+        let people=state.people;
+        if(b.dataset.view==='library'&&nextActivity&&(!people.length||people.some(p=>p.activity_id&&p.activity_id!==nextActivity))){
+          people=state.allPeople.filter(p=>p.activity_id===nextActivity);
+          if(!people.length)people=await api('list_people',nextActivity);
+          if(navigation!==state.navigationRevision||library!==state.settings.library)return;
+        }
         if (state.view !== b.dataset.view||leaveAll) remember();
         if(leaveAll){resetLibrarySelection();state.libraryScope='activity';state.identityId=null;state.activity=state.activities[0]?.id||null;state.person='all';state.browse='folders';state.stage='all'}
         state.view = b.dataset.view;
@@ -163,11 +172,9 @@ export function setupWorkspace({
         state.current = null;
         state.date = "all";
         state.onlySelected = false;
-        if(state.view==='library'&&(leaveAll||state.libraryScope!=='all'&&!state.identityId&&!state.activity)){
-          state.activity=state.activities[0]?.id||null;
-          safe(refresh)();
-        }else render();
-      }),
+        if(state.view==='library'){state.people=people;if(!state.activity&&state.libraryScope!=='all'&&!state.identityId)state.activity=nextActivity}
+        render();
+      })),
   );
   document.querySelectorAll("[data-stage]").forEach(
     (b) =>
@@ -196,19 +203,6 @@ export function setupWorkspace({
     render();
   };
   $("#back").onclick = safe(() => goBack(refresh));
-  document.addEventListener("keydown", (e) => {
-    if (
-      e.altKey &&
-      e.key === "ArrowLeft" &&
-      !e.target.closest("input,select,textarea") &&
-      !$("#modal").open &&
-      !$("#viewer").open &&
-      !compare.isOpen()
-    ) {
-      e.preventDefault();
-      safe(() => goBack(refresh))();
-    }
-  });
   $("#classify").onclick = safe(() =>
     confirmAction(
       "识别人脸",
@@ -289,16 +283,6 @@ export function setupWorkspace({
   $("#thumb-size").oninput = (e) => setThumbnailSize(e.target.value);
   $("#thumb-smaller").onclick = () => setThumbnailSize(state.thumbSize - 40);
   $("#thumb-larger").onclick = () => setThumbnailSize(state.thumbSize + 40);
-  $("#gallery").addEventListener(
-    "wheel",
-    (e) => {
-      if (e.ctrlKey) {
-        e.preventDefault();
-        setThumbnailSize(state.thumbSize + (e.deltaY < 0 ? 40 : -40));
-      }
-    },
-    { passive: false },
-  );
   $("#cancel-task").onclick = safe(cancel);
   setupSelection(renderInspector);
   setupViewer({rate:culling.rate,renderRating:culling.renderRating});

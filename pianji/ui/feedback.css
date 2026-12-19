@@ -11,11 +11,11 @@
 .motion-visible.photo .picture,.motion-visible.stack-card .picture,.motion-visible.folder-card .folder-art{transition:transform 180ms var(--ease-fluid)}
 .photo.checked .picture,.stack-card.checked .picture{transform:scale(.975)}
 .folder-card.checked .folder-art{transform:scale(.96)}
-.photo .pick{font-size:0;transition:none}
+.photo .pick{display:grid;place-items:center;font-size:0;gap:0;transition:none}
 .motion-visible.photo .pick{transition:background-color var(--motion-fast) ease,border-color var(--motion-fast) ease}
-.photo .pick::after{content:'✓';display:block;font-size:13px;line-height:1;opacity:0;transform:scale(.65) rotate(-12deg);transition:none}
-.motion-visible.photo .pick::after{transition:opacity var(--motion-fast) ease,transform 180ms var(--ease-fluid)}
-.photo.checked .pick::after{opacity:1;transform:scale(1) rotate(0deg)}
+.photo .pick>.ui-icon{width:14px;height:14px;opacity:0;transform:scale(.7);transition:none}
+.motion-visible.photo .pick>.ui-icon{transition:opacity var(--motion-fast) ease,transform 180ms var(--ease-fluid)}
+.photo.checked .pick>.ui-icon{opacity:1;transform:scale(1)}
 main>footer{transition:border-color 180ms ease}
 main>footer>.lens-backdrop::after{transition:opacity 180ms ease;opacity:0}
 main>footer.has-selection>.lens-backdrop::after{opacity:1;background:linear-gradient(115deg,#e6c18b16,transparent 60%);border:1px solid #e6c18b24}
@@ -47,9 +47,10 @@ main>footer.has-selection>.lens-backdrop::after{opacity:1;background:linear-grad
 /* Retain existing system accessibility behavior; no new app setting. */
 @media(prefers-reduced-motion:reduce){
   .photo .picture,.stack-card .picture,.folder-card .folder-art{transform:none!important}
-  .photo .pick::after{transform:none!important}
+  .photo .pick>.ui-icon{transform:none!important}
 }
 @media(forced-colors:active){
   .sidebar nav>.sidebar-selection{background:Highlight;border-color:Highlight;box-shadow:none}
-  .photo.checked .pick::after{color:HighlightText}
+  .photo.checked .pick{forced-color-adjust:none;background:Highlight;border-color:Highlight;color:HighlightText}
+  .photo.checked .pick>.ui-icon{color:HighlightText}
 }

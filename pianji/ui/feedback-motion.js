@@ -10,6 +10,7 @@ export function observeFeedbackCards(grid){
   },{root:grid,rootMargin:'40px'});
   visibility.set(grid,observer);
   for(const card of grid.querySelectorAll('.photo,.stack-card,.folder-card'))observer.observe(card);
+  return node=>observer.observe(node);
 }
 export function feedbackChange(node,key,{scope='',axis='y',duration=180}={}){
   const previous=presentations.get(node);

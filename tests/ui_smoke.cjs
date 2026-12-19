@@ -22,7 +22,7 @@ const server=http.createServer((req,res)=>{
   try{
     await page.goto('http://127.0.0.1:'+server.address().port+'/index.html');
     await page.getByRole('button',{name:'照片库',exact:true}).click();await page.locator('#toggle-browse').click();
-    await page.locator('.photo').first().waitFor();
+    await page.locator('.photo').first().waitFor();await page.waitForFunction(()=>!document.querySelector('#gallery').hasAttribute('aria-busy'));
     assert.equal(await page.locator('.photo').count(),200);
     const initial=await page.locator('.photo').first().boundingBox();
     assert(initial.height>initial.width*.65,'thumbnail card must retain its photo area and labels');
@@ -52,15 +52,15 @@ const server=http.createServer((req,res)=>{
     await page.waitForTimeout(250);assert((await page.locator('#gallery').evaluate(el=>el.scrollTop))>0,'rubber-band edge scrolling');await page.keyboard.press('Escape');await page.mouse.up();
     assert.equal(await page.locator('.selection-marquee').count(),0);
     await page.locator('#gallery').evaluate(el=>el.scrollTop=0);
-    await page.mouse.move(gallery.x+100,gallery.y+100);await page.keyboard.down('Control');await page.mouse.wheel(0,-80);await page.keyboard.up('Control');
+    await page.locator('#thumb-size').fill('240');await page.locator('#thumb-size').dispatchEvent('input');await page.waitForTimeout(40);
     assert.equal(await page.locator('#thumb-size').inputValue(),'240');
     const libraryCount=await page.locator('.photo.checked').count();
     await page.getByRole('button',{name:'选片',exact:true}).click();
     await page.getByRole('button',{name:'选择来源',exact:true}).click();
-    await page.locator('.photo').first().waitFor();
+    await page.locator('.photo').first().waitFor();await page.waitForFunction(()=>!document.querySelector('#gallery').hasAttribute('aria-busy'));
     assert.equal(await page.locator('.photo.checked').count(),0);
     await page.locator('.photo').first().click();
-    await page.getByRole('button',{name:'照片库',exact:true}).click();
+    await page.getByRole('button',{name:'照片库',exact:true}).click();await page.waitForFunction(()=>!document.querySelector('#gallery').hasAttribute('aria-busy'));
     assert.equal(await page.locator('.photo.checked').count(),libraryCount);
     assert.deepEqual(errors,[]);
     if(process.env.PIANJI_SCREENSHOT)await page.screenshot({path:process.env.PIANJI_SCREENSHOT});

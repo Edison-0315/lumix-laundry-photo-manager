@@ -7,7 +7,7 @@ import {icon} from '../icons.js';
 export async function readAllPeople(activities) {
   return (await Promise.all(activities.map(a=>api('list_people',a.id)))).flat();
 }
-export function createAllPhotosController({refresh}) {
+export function createAllPhotosController({refresh,render}) {
   let metadataTicket=0,pending=null,loadedKey='',loadedRows=null;
   function syncPeople(activities,force=false){
     const library=state.settings.library,key=JSON.stringify([library,activities.map(a=>a.id)]);
@@ -33,10 +33,11 @@ export function createAllPhotosController({refresh}) {
   const safe=fn=>()=>Promise.resolve().then(fn).catch(error);
   entry.onclick=safe(async()=>{
     if(state.busy)return;
+    if(state.view==='library'&&state.libraryScope==='all'&&!state.activity&&state.person==='all'&&!state.identityId&&state.stage==='all'&&state.date==='all'&&state.format==='all'&&state.ratingFilter==='all'&&state.stackMode==='flat'&&!state.stackId&&!state.onlySelected){beginNavigation();return;}
     beginNavigation();remember();resetLibrarySelection();
     state.libraryScope='all';state.view='library';state.activity=null;state.person='all';state.identityId=null;
     state.stage='all';state.date='all';state.format='all';state.ratingFilter='all';state.stackMode='flat';state.browse='photos';
-    await refresh();
+    render();
   });
   activity.onchange=safe(async()=>{
     beginNavigation();remember();resetLibrarySelection();state.activity=activity.value||null;state.person='all';await refresh();

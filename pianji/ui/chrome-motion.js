@@ -48,7 +48,7 @@ function syncViewTransition(){
   const first=lastView===undefined,top=value=>value==='sd'?'sd':value==='all-photos'?'all-photos':'library',whole=top(key)!==top(lastView);lastView=key;
   const gallery=whole?$('main'):$('#gallery'),running=viewAnimation?.playState==='running'&&viewHost===gallery;
   const presentation=running?getComputedStyle(gallery):null;
-  const opacity=running?presentation.opacity:whole?.55:.78,transform=running?presentation.transform:whole?'translateY(10px) scale(.992)':'translateY(4px)';
+  const opacity=running?presentation.opacity:whole?.55:.78,transform=running?presentation.transform:whole?'translateY(6px)':'translateY(4px)';
   viewAnimation?.cancel();
   if(first||!whole&&(reducedMotion()||input==='keyboard'))return;
   const tokens=getComputedStyle(document.documentElement);

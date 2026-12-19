@@ -7,7 +7,7 @@ import time
 import traceback
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from PIL import Image
+from PIL import Image, ImageDraw
 from pianji.bridge import Bridge
 from pianji.discovery import scan_source
 from pianji.window_motion import bind_window_motion
@@ -18,15 +18,19 @@ root.mkdir(parents=True, exist_ok=True)
 os.environ['LOCALAPPDATA'] = str(root)
 source = root / 'synthetic-source'
 source.mkdir(exist_ok=True)
-for i in range(4):
-    Image.new('RGB', (480, 320), (30 + i * 35, 80, 110)).save(source / f'motion-{i}.jpg')
+photo_count = int(sys.argv[2]) if len(sys.argv) > 2 else 4
+for i in range(photo_count):
+    image = Image.new('RGB', (480, 320), ((30 + i * 35) % 256, (80 + i // 256) % 256, 110))
+    ImageDraw.Draw(image).text((20, 20), f'LUMIX {i}', fill='white')
+    exif = Image.Exif(); exif[270] = f'Native motion fixture {i}'
+    image.save(source / f'motion-{i}.jpg', exif=exif)
 bridge = Bridge(root / 'Pianji')
 bridge._switch_library(root / 'library')
 bridge._lib.import_groups(scan_source(source), 'motion-smoke')
-window = webview.create_window('Motion smoke 0.14.4', str(Path('pianji/ui/index.html').resolve()), js_api=bridge, width=1440, height=960)
+window = webview.create_window('Motion smoke 0.14.5', str(Path('pianji/ui/index.html').resolve()), js_api=bridge, width=1440, height=960)
 bridge._window = window
 cleanup = bind_window_motion(window, bridge._close, bridge._confirm_review_close)
-result = {}
+result = {'photoCount': photo_count}
 
 
 def wait(script, timeout=20):
@@ -56,7 +60,7 @@ def run():
         assert any(f['opacity'] < .98 for f in result['navigationFrames'])
         if not result['reducedMotion']:
             assert len({round(f['y'], 1) for f in result['navigationFrames']}) >= 5
-        wait("document.querySelectorAll('.photo').length===4")
+        wait(f"document.querySelectorAll('.photo').length==={photo_count} && !document.querySelector('#gallery').hasAttribute('aria-busy')")
         time.sleep(.2)
         result['toolGlass'] = window.evaluate_js("['.toolbar','#culling-actions'].map(s=>{const n=document.querySelector(s+' > .lens-backdrop');return Boolean(n&&getComputedStyle(n).backdropFilter.includes('url('))})")
         assert all(result['toolGlass'])

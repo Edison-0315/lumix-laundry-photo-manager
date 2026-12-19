@@ -5,17 +5,29 @@ import {icon,decorateButton} from './icons.js';
 import {preview} from './previews.js';
 import {openViewer,setupViewer as attachViewer,fitViewer} from './viewer.js';
 import {feedbackChange,observeFeedbackCards} from './feedback-motion.js';
+import {hasParent} from './navigation.js';
+import {appendGalleryBatches} from './gallery-batches.js';
 export {setThumbnailSize} from './thumbnail-size.js';
 export {openViewer,fitViewer};
 let inspectorHook=()=>{},folderHook=()=>{},observer,queue=[],active=0,revision=0,cards=new Map(),drawn=new Set(),beforeClick=null,filterTimer;
-let culling={};
+let culling={},restoringScroll=null;
+export function restoreGalleryScroll(top){
+  const grid=$('#gallery');
+  grid.scrollTop=top;
+  if(!grid.hasAttribute('aria-busy'))return;
+  const record={top,revision,cancel:()=>{if(restoringScroll===record)restoringScroll=null;cleanup()}};
+  const cleanup=()=>{for(const type of ['wheel','pointerdown','keydown'])grid.removeEventListener(type,record.cancel)};
+  restoringScroll?.cancel();restoringScroll=record;
+  for(const type of ['wheel','pointerdown','keydown'])grid.addEventListener(type,record.cancel,{once:true,passive:true});
+}
+
 export function onCulling(hooks){culling=hooks}
 export function onInspector(fn){inspectorHook=fn}
 export function onFolder(fn){folderHook=fn}
 export function syncSelection(){
-  $('#back').disabled=state.busy||!state.history?.length;
+  $('#back').disabled=state.busy||!hasParent();
   const set=selected();
-  for(const id of new Set([...drawn,...set])){if(drawn.has(id)===set.has(id))continue;const card=cards.get(id);if(!card)continue;const checked=set.has(id);card.classList.toggle('checked',checked);card.setAttribute('aria-selected',String(checked));const pick=card.querySelector('.pick');pick.textContent=checked?'✓':'';pick.setAttribute('aria-pressed',String(checked))}
+  for(const id of new Set([...drawn,...set])){if(drawn.has(id)===set.has(id))continue;const card=cards.get(id);if(!card)continue;const checked=set.has(id);card.classList.toggle('checked',checked);card.setAttribute('aria-selected',String(checked));card.querySelector('.pick').setAttribute('aria-pressed',String(checked))}
   drawn=new Set([...set].filter(id=>cards.has(id)));
   for(const card of document.querySelectorAll('#gallery .stack-card')){const ids=JSON.parse(card.dataset.members);const yes=ids.every(id=>set.has(id));card.classList.toggle('checked',yes);card.setAttribute('aria-selected',String(yes))}
   const folderCount=choices(folderScope()).size;
@@ -65,7 +77,7 @@ async function pump(){
   }
 }
 export function renderGallery(){
-  clearTimeout(filterTimer);beforeClick=null;revision++;queue=[];observer?.disconnect();cards=new Map();drawn=new Set();
+  clearTimeout(filterTimer);beforeClick=null;restoringScroll?.cancel();revision++;queue=[];observer?.disconnect();cards=new Map();drawn=new Set();
   const grid=$('#gallery'),rows=libraryFolderMode()?[]:visible(),rev=revision;grid.replaceChildren();
   if(!rows.some(p=>p.id===state.current)){const next=rows.find(p=>selected().has(p.id))?.id||null;if(next!==state.current){state.current=next;queueMicrotask(inspectorHook)}}
   grid.style.setProperty('--thumb-size',state.thumbSize+'px');
@@ -104,23 +116,31 @@ export function renderGallery(){
     card.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();culling.openStack?.(group)}if(e.code==='Space'){e.preventDefault();if(!e.repeat)card.click()}});
     grid.append(card);
   }
-  for(const p of rows.filter(p=>!grouped.has(p.id))){
+  const photoRows=rows.filter(p=>!grouped.has(p.id));
+  function* photoNodes(){for(const p of photoRows){
     const card=el('article','photo');card.dataset.id=p.id;card.setAttribute('role','option');
     const picture=el('div','picture');picture.append(el('span','placeholder','正在读取…'));targets.set(picture,p);
-    const pick=button('',e=>{e.stopPropagation();selectPhoto(p.id,{ctrlKey:true})},'pick');pick.setAttribute('aria-label','选择 '+p.stem);
+    const pick=button('',e=>{e.stopPropagation();selectPhoto(p.id,{ctrlKey:true})},'pick');pick.setAttribute('aria-label','选择 '+p.stem);pick.append(icon('check'));
     const kinds=new Set(assets(p).map(a=>a.kind));const badge=el('span','badge',kinds.has('raw')?(kinds.has('jpeg')?'JPEG + RAW':'RAW'):'JPEG');
     const meta=el('div','meta');meta.append(el('span','',p.captured_at?.slice(0,10)||'日期未知'),el('span',p.missing?'warning':p.edited?'success':'',p.missing?'文件缺失':state.view==='sd'?'':p.primary_export_id?'有成片':p.edited?'已修':'待修'));
-    card.append(picture,badge,pick,el('div','name',p.stem),meta);if(state.view==='library'&&(state.identityId||state.libraryScope==='all')){const label=el('div','photo-activity',state.activities.find(a=>a.id===p.activity_id)?.name||'活动');label.title=label.textContent;card.append(label)}grid.append(card);
+    card.append(picture,badge,pick,el('div','name',p.stem),meta);if(state.view==='library'&&(state.identityId||state.libraryScope==='all')){const label=el('div','photo-activity',state.activities.find(a=>a.id===p.activity_id)?.name||'活动');label.title=label.textContent;card.append(label)}
     const rating=culling.renderRating?.(p);if(rating)card.append(rating);
     if(state.view==='library'&&p.edited){const count=assets(p).filter(a=>a.kind==='export').length;const tags=[count?'已完成成片':'待收取成片',kinds.has('xmp')?'有 XMP':'',kinds.has('work')?'有工程':'',count>1?count+' 个成片版本':''].filter(Boolean);const status=el('div','edit-photo-status',tags.join(' · '));status.title=status.textContent;card.append(status)}
-    card.setAttribute('aria-selected','false');cards.set(p.id,card);
-  }
+    const checked=selected().has(p.id);card.classList.toggle('checked',checked);card.setAttribute('aria-selected',String(checked));pick.setAttribute('aria-pressed',String(checked));if(checked)drawn.add(p.id);cards.set(p.id,card);
+    yield card;
+  }}
   observer=new IntersectionObserver(entries=>{
     for(const entry of entries)if(entry.isIntersecting){observer.unobserve(entry.target);queue.push({node:entry.target,p:targets.get(entry.target),rev,view:state.view,scanId:state.scanId,exported:state.view==='library'&&state.stage==='exports'})}
     const bounds=grid.getBoundingClientRect();queue=queue.filter(item=>item.rev===revision&&item.node.isConnected).sort((a,b)=>Math.abs(a.node.getBoundingClientRect().top-bounds.top)-Math.abs(b.node.getBoundingClientRect().top-bounds.top));pump();
   },{root:grid,rootMargin:'200px'});
   for(const target of targets.keys())observer.observe(target);
-  observeFeedbackCards(grid);
+  const markVisible=observeFeedbackCards(grid);
+  grid.setAttribute('aria-busy','true');
+  appendGalleryBatches(photoNodes(),{total:photoRows.length,isCurrent:()=>rev===revision,append:nodes=>{
+    const fragment=document.createDocumentFragment();for(const node of nodes)fragment.append(node);grid.append(fragment);
+    for(const node of nodes){markVisible(node);observer.observe(node.querySelector('.picture'))}
+    if(restoringScroll?.revision===rev)grid.scrollTop=restoringScroll.top;
+  },done:()=>{grid.removeAttribute('aria-busy');restoringScroll?.cancel();grid.dispatchEvent(new Event('galleryready'))}});
   syncSelection();
   feedbackChange(grid,JSON.stringify([state.activity,state.person,state.identityId,state.stage,state.date,state.format,state.onlySelected,state.ratingFilter,state.stackId,state.stackMode]),{scope:JSON.stringify([state.view,state.libraryScope,state.libraryScope==='all'?null:state.identityId,state.browse])});
 }

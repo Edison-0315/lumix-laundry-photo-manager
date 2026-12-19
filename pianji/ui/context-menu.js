@@ -67,6 +67,5 @@ export function setupContextMenu(actions,inspect){
     }
     if($('#modal').open||$('#viewer').open||!e.target.closest('#gallery'))return;
     if(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10'){e.preventDefault();const r=$('#gallery').getBoundingClientRect();show(r.left+32,r.top+32)}
-    if(e.key==='Delete'&&state.view==='library'&&!state.busy){e.preventDefault();Promise.resolve().then(actions.trash).catch(error)}
   });
 }

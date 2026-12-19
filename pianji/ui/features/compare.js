@@ -45,7 +45,7 @@ export function setupCompare(callbacks={}){
   const referenceButton=button('设为参考',setReference);referenceButton.id='compare-reference';
   const unpinButton=button('取消固定',()=>{referencePinned=!referencePinned;updateControls()});unpinButton.id='compare-unpin';
   toolbar.append(title,modeSelect,syncLabel,source,referenceButton,unpinButton,prev,next,fitButton,actualButton,choose,closeButton);
-  const grid=el('div','compare-grid'),footer=el('div','compare-footer'),hint=el('span','muted small','单击激活面板 · ← → 换图 · 空格选片 · 0–5 评分 · Esc 关闭'),status=el('span','compare-message');status.setAttribute('role','status');footer.append(hint,status);dialog.append(toolbar,grid,footer);document.body.append(dialog);
+  const grid=el('div','compare-grid'),footer=el('div','compare-footer'),hint=el('span','muted small','单击激活面板 · 使用上方按钮换图、选片与评分'),status=el('span','compare-message');status.setAttribute('role','status');footer.append(hint,status);dialog.append(toolbar,grid,footer);document.body.append(dialog);
   const active=()=>panels[activeIndex];
   const sharedPhoto=id=>(state.view==='sd'?state.sourcePhotos:state.photos).find(p=>p.id===id)||sequence.find(p=>p.id===id);
   function apply(p){p.image.style.transform=`translate(${p.x}px,${p.y}px) scale(${p.scale})`;p.zoom.textContent=p.ready?`${p.original?'原始像素倍率':'预览倍率'} ${Math.round(p.scale*100)}%`:'—'}
@@ -91,7 +91,7 @@ export function setupCompare(callbacks={}){
     const canvas=el('div','compare-canvas');canvas.tabIndex=0;canvas.setAttribute('aria-label','比较照片，滚轮缩放，拖动平移');const image=el('img');image.draggable=false;image.hidden=true;const message=el('span','compare-status'),retry=button('重新读取',()=>load(p));retry.classList.add('compare-retry');retry.hidden=true;canvas.append(image,message,retry);node.append(head,canvas);
     const stars=[];rating.setAttribute('role','group');rating.setAttribute('aria-label','照片评分');
     for(let value=1;value<=5;value++){const star=button('',()=>{activate(index);rate(sharedPhoto(p.id)?.rating===value?0:value)});star.setAttribute('aria-label',`${value} 星`);star.title=`${value} 星，重复点击清除`;const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d','m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z');svg.append(path);star.append(svg);stars.push(star);rating.append(star)}
-    const clearRating=button('0',()=>{activate(index);rate(0)});clearRating.setAttribute('aria-label','清除评分');clearRating.title='清除评分（0）';rating.append(clearRating);
+    const clearRating=button('0',()=>{activate(index);rate(0)});clearRating.setAttribute('aria-label','清除评分');clearRating.title='清除评分';rating.append(clearRating);
     const p={id,node,name,rating,stars,clearRating,picked,zoom,canvas,image,message,retry,ticket:0,width:0,height:0,scale:1,x:0,y:0,ready:false,original:false,originalRequested:false};
     node.addEventListener('pointerdown',()=>activate(index,false));canvas.addEventListener('focus',()=>activate(index,false));
     canvas.addEventListener('wheel',event=>{event.preventDefault();activate(index,false);if(!p.ready)return;const r=canvas.getBoundingClientRect(),old=p.scale,delta=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?r.height:1);p.scale=clamp(old*Math.exp(clamp(-delta*.0018,-.6,.6)),.01,16);const px=clamp(event.clientX-r.left-r.width/2,p.x-p.width*old/2,p.x+p.width*old/2),py=clamp(event.clientY-r.top-r.height/2,p.y-p.height*old/2,p.y+p.height*old/2);p.x=px-(px-p.x)*p.scale/old;p.y=py-(py-p.y)*p.scale/old;apply(p);synchronize(p)},{passive:false});
@@ -119,12 +119,6 @@ export function setupCompare(callbacks={}){
   function close(){if(!dialog.open)return;dialog.close();cleanup()}
   function cleanup(){if(!sequence.length)return;session++;stopPan();for(const p of panels)release(p);panels=[];sequence=[];grid.replaceChildren();status.textContent='';hooks.closed?.(changed);changed=false;if(returnFocus?.isConnected)returnFocus.focus({preventScroll:true})}
   dialog.addEventListener('close',()=>{if(!dialog.open)cleanup()});dialog.addEventListener('cancel',event=>{event.preventDefault();close()});
-  document.addEventListener('keydown',event=>{
-    if(!dialog.open||event.defaultPrevented||event.altKey||event.ctrlKey||event.metaKey||!dialog.contains(document.activeElement)||event.target.closest('input,select,textarea,[contenteditable]:not([contenteditable="false"])'))return;
-    if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();step(event.key==='ArrowLeft'?-1:1)}
-    else if(event.code==='Space'&&(!event.target.closest('button')||event.target===choose)){event.preventDefault();if(!event.repeat)toggle()}
-    else if(/^[0-5]$/.test(event.key)){event.preventDefault();if(!event.repeat)rate(Number(event.key))}
-  });
   window.addEventListener('resize',()=>{if(dialog.open){stopPan();panels.forEach(fit);updateControls()}});
   const controller={open(photos,openOptions={}){
     if(dialog.open)close();else cleanup();options={...openOptions};sequence=[...new Map(photos.filter(p=>p?.id).map(p=>[p.id,p])).values()];if(sequence.length<2){sequence=[];return false}
