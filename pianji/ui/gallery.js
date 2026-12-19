@@ -38,7 +38,7 @@ export function syncSelection(){
   if(libraryFolderMode()){const folders=libraryFolders(),chosen=choices(folderScope());$('#select-all').textContent=folders.length&&folders.every(p=>chosen.has(p.key))?'取消全选':'全选'}
   else if(state.view==='sd'&&childFolders().length){const folders=childFolders();$('#select-all').textContent=folders.every(key=>choices(folderScope()).has(key))&&rows.every(p=>set.has(p.id))?'取消全选':'全选'}
   const picked=rows.filter(p=>set.has(p.id)),exportView=state.view==='library'&&state.stage==='exports';
-  const begin=$('#start-edit');if(begin){begin.hidden=state.view!=='library'||state.stage!=='pending'||picked.length!==1||picked[0].edited;begin.disabled=state.busy||Boolean(state.editTask)}
+  const begin=$('#start-edit');if(begin){begin.hidden=state.view!=='library'||state.stage!=='pending'||!picked.length||picked.some(p=>p.edited);begin.disabled=state.busy||Boolean(state.editTask);begin.textContent=picked.length>1?`按队列修图 (${picked.length})`:'开始修图'}
   const canAssign=Boolean(state.activity)&&picked.every(p=>p.activity_id===state.activity);
   $('#assign').disabled=!picked.length||state.busy||!canAssign;
   $('#assign').title=canAssign?'将当前活动照片整理到人物目录':'请先筛选单一活动，再调整人物';

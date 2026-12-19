@@ -60,7 +60,14 @@ export function createSidebar({ refresh, render, start }) {
   }
   async function openPerson(id, returnFolder = null) {
     if(!returnFolder&&state.view==='library'&&state.libraryScope==='activity'&&!state.identityId&&state.person===id&&state.stage==='all'&&state.browse===(id==='all'?'folders':'photos')){beginNavigation();return;}
-    beginNavigation();
+    const navigation=beginNavigation(),library=state.settings.library;
+    let activity=state.activity,people=state.people;
+    if(!activity){
+      activity=state.activities[0]?.id||null;
+      const cached=state.allPeople.filter(p=>p.activity_id===activity);
+      people=cached.length?cached:activity?await api('list_people',activity):[];
+      if(navigation!==state.navigationRevision||library!==state.settings.library)return;
+    }
     const layout = id === "all" ? "folders" : "photos";
     if (
       state.libraryScope !== 'activity' || state.identityId || state.person !== id ||
@@ -77,8 +84,8 @@ export function createSidebar({ refresh, render, start }) {
     state.browse = layout;
     state.date = "all";
     state.view = "library";
-    if(!state.activity){state.activity=state.activities[0]?.id||null;await refresh()}
-    else render();
+    state.activity=activity;state.people=people;
+    render();
   }
   function openLibraryFolder(folder, returnFolder = null) {
     if (folder.kind === "person") openPerson(folder.person, returnFolder);

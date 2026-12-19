@@ -1,16 +1,27 @@
 .edit-task-status {
   flex: none;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-  margin: 0 20px 12px;
-  padding: 15px 16px 14px;
+  display: block;
+  position: relative;
+  z-index: 5;
+  margin: 0 20px calc(var(--floating-footer-height, 66px) + 32px);
+  padding: 0;
   border: 1px solid #ffffff24;
   border-radius: 14px;
   background: #292b33d9;
   backdrop-filter: blur(18px);
   box-shadow: inset 0 1px #ffffff12, 0 8px 24px #0003;
 }
+main:has(> .edit-task-status:not([hidden])) > #gallery { padding-bottom: 24px; }
+
+.edit-task-summary { width: 100%; min-height: 48px; padding: 6px 12px; border-radius: 14px; text-align: left; }
+.edit-task-summary-copy { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
+.edit-task-summary-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.edit-task-summary-copy span { white-space: nowrap; }
+.edit-task-summary > .ui-icon:last-child { transform: rotate(-90deg); transition: transform 220ms cubic-bezier(.22,1,.36,1); }
+.expanded .edit-task-summary > .ui-icon:last-child { transform: rotate(90deg); }
+.edit-task-detail { position: absolute; bottom: calc(100% + 8px); left: 0; right: 0; max-height: min(58vh, 450px); overflow: auto; padding: 18px; border: 1px solid #ffffff25; border-radius: 18px; background: #252830f2; backdrop-filter: blur(22px) saturate(1.15); box-shadow: inset 0 1px #ffffff12, 0 14px 50px #0007; transform-origin: bottom center; }
+.edit-task-queue { margin: 8px 0 0; padding-left: 24px; font-size: 12px; color: var(--muted); }
+.edit-task-detail h3 { margin-top: 14px; }
 
 .edit-task-copy {
   min-width: 0;
@@ -113,6 +124,7 @@
   flex-wrap: wrap;
   gap: 4px;
   justify-content: flex-start;
+  margin-top: 12px;
 }
 
 .edit-task-actions button {
@@ -130,7 +142,8 @@
 }
 
 @media (max-width: 1150px) {
-  .edit-task-status { grid-template-columns: 1fr; }
+  .edit-task-status { display: block; }
+  .edit-task-summary-copy { gap: 7px; }
   .edit-task-actions { justify-content: flex-start; }
 }
 
@@ -144,4 +157,5 @@
     background: var(--panel);
     backdrop-filter: none;
   }
+  .edit-task-detail { background: var(--panel); backdrop-filter: none; border-color: var(--text); }
 }

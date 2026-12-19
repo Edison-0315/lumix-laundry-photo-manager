@@ -20,7 +20,10 @@ from .paths import safe_name, inside
 
 from .identity_bridge import IdentityBridge
 
-class Bridge(ReviewBridge, IdentityBridge):
+from .export_workflow_bridge import ExportWorkflowBridge, restore_entries, purge_entries
+
+
+class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge):
     def __init__(self, config_root, dialog=None, model_root=None):
         self._config = Path(config_root)
         self._config.mkdir(parents=True, exist_ok=True)
@@ -113,6 +116,8 @@ class Bridge(ReviewBridge, IdentityBridge):
         def watch(cancel, progress):
             while not cancel():
                 result = edit_tasks.collect_edit_task(library, stable_sizes)
+                from . import edit_workflow_bridge
+                result = edit_workflow_bridge.advance_result(self, library, result, opener=open_in_photoshop)
                 if not result or result.get("state") in ("completed", "finished"):
                     return result
                 progress(
@@ -425,14 +430,14 @@ class Bridge(ReviewBridge, IdentityBridge):
     def restore_photos(self, photo_ids):
         lib = self._library()
         return self._submit(
-            "恢复照片", lambda c, p: lib.restore_photos(photo_ids, c, p)
+            "恢复照片", lambda c, p: restore_entries(lib, photo_ids, c, p)
         )
 
     @api
     def purge_trash(self, photo_ids):
         lib = self._library()
         return self._submit(
-            "永久删除照片", lambda c, p: lib.purge_trash(photo_ids, c, p)
+            "永久删除照片", lambda c, p: purge_entries(lib, photo_ids, c, p)
         )
 
     @api
@@ -473,10 +478,12 @@ class Bridge(ReviewBridge, IdentityBridge):
             raise ValueError("来源照片已失效，请重新扫描")
         groups = [scanned[i] for i in dict.fromkeys(photo_ids)]
         def work(cancel, progress):
-            from .services import imports
+            from .services.import_pipeline import import_and_classify
+            from .faces import FaceEngine
             source_reviews.restore(self, scan_id, cancel)
             review = source_reviews.snapshot(self, scan_id, internal=True)
-            return imports.import_groups(lib, groups, activity, formats, cancel, progress, review)
+            return import_and_classify(lib, groups, activity, formats,
+                                       lambda: FaceEngine(self._model_root), cancel, progress, review)
         return self._submit(
             "导入照片", work
         )
@@ -560,6 +567,7 @@ class Bridge(ReviewBridge, IdentityBridge):
     def choose_and_link_export(self, photo_id):
         lib = self._library()
         lib.catalog.photo(photo_id)
+        edit_tasks.assert_photo_not_active(lib, photo_id)
         path = self._pick("export")
         if not path:
             return None
@@ -567,23 +575,25 @@ class Bridge(ReviewBridge, IdentityBridge):
 
     @api
     def start_edit_task(self, photo_id, return_context):
-        lib = self._library()
-        if edit_tasks.current_edit_task(lib):
-            raise ValueError('已有修图任务，请先继续或结束当前任务')
-        validate_executable(self._settings.get("photoshop", ""))
-        export_dir = self._pick("export_folder")
-        if not export_dir:
-            return None
-        task = edit_tasks.start_edit_task(lib, photo_id, export_dir, return_context)
-        try:
-            open_in_photoshop(
-                lib, photo_id, "auto", self._settings.get("photoshop", "")
-            )
-        except Exception as error:
-            task = edit_tasks.record_error(lib, str(error)) or task
-        else:
-            self._start_edit_task_polling()
-        return task
+        from . import edit_workflow_bridge
+        return edit_workflow_bridge.start_queue(self, [photo_id], return_context,
+                                                opener=open_in_photoshop, validate=validate_executable)
+
+    @api
+    def start_edit_queue(self, photo_ids, return_context):
+        from . import edit_workflow_bridge
+        return edit_workflow_bridge.start_queue(self, photo_ids, return_context,
+                                                opener=open_in_photoshop, validate=validate_executable)
+
+    @api
+    def get_edit_export_directory(self, activity_id):
+        from . import edit_workflow_bridge
+        return edit_workflow_bridge.get_export_directory(self, activity_id)
+
+    @api
+    def choose_edit_export_directory(self, activity_id):
+        from . import edit_workflow_bridge
+        return edit_workflow_bridge.choose_export_directory(self, activity_id)
 
     @api
     def get_edit_task(self):
@@ -591,25 +601,8 @@ class Bridge(ReviewBridge, IdentityBridge):
 
     @api
     def continue_edit_task(self):
-        lib = self._library()
-        task = edit_tasks.current_edit_task(lib)
-        if not task:
-            raise ValueError("当前没有进行中的修图任务")
-        self._stop_edit_task_polling()
-        try:
-            lib.sync_sidecars(task['photo_id'])
-            opened = open_in_photoshop(
-                lib,
-                task["photo_id"],
-                "auto",
-                self._settings.get("photoshop", ""),
-                prefer_work=True,
-            )
-        except Exception as error:
-            edit_tasks.record_error(lib, str(error))
-            raise
-        self._start_edit_task_polling()
-        return {"task": edit_tasks.current_edit_task(lib), "opened": opened}
+        from . import edit_workflow_bridge
+        return edit_workflow_bridge.continue_task(self, opener=open_in_photoshop)
 
     @api
     def finish_edit_task(self):
@@ -618,9 +611,15 @@ class Bridge(ReviewBridge, IdentityBridge):
 
     @api
     def confirm_edit_candidate(self, path):
-        result = edit_tasks.confirm_edit_candidate(self._library(), path)
         self._stop_edit_task_polling()
-        return result
+        lib = self._library()
+        try:
+            result = edit_tasks.confirm_edit_candidate(lib, path)
+            from . import edit_workflow_bridge
+            return edit_workflow_bridge.advance_result(self, lib, result, opener=open_in_photoshop)
+        finally:
+            if edit_tasks.current_edit_task(lib):
+                self._start_edit_task_polling()
 
     @api
     def set_export_cover(self, photo_id, asset_id):

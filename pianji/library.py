@@ -79,6 +79,8 @@ class Library:
                     + ("_" + a["id"][:8] if a["kind"] == "export" else "")
                     + suffix
                 )
+                from .catalog_export_versions import filename as version_filename
+                filename = version_filename(self.catalog, a, candidate) or filename
                 dst = inside(
                     self.root,
                     self._folder(
@@ -308,7 +310,11 @@ class Library:
     def set_edited(
         self, ids, value, cancel=lambda: False, progress=lambda n, t, m: None
     ):
-        return self._batch(ids, lambda p: self._move(p, edited=value), cancel, progress)
+        def apply(photo):
+            from .services.edit_tasks import assert_photo_not_active
+            assert_photo_not_active(self, photo['id'])
+            return self._move(photo, edited=value)
+        return self._batch(ids, apply, cancel, progress)
 
     def trash_photos(self, ids, cancel=lambda: False, progress=lambda n, t, m: None):
         return trash.trash_photos(self, ids, cancel, progress)
@@ -345,6 +351,8 @@ class Library:
             if op["kind"] != "move" or op["phase"] != "committed" or op["error"]:
                 raise ValueError("此操作不能撤销")
             data = op["payload"]
+            from .services.edit_tasks import assert_photo_not_active
+            assert_photo_not_active(self, data['photo_id'])
             p = self.catalog.photo(data["photo_id"])
             if any(p[k] != v for k, v in data["after"].items()):
                 raise ValueError("照片后来已变更，请手动调整，避免覆盖新状态")
@@ -381,5 +389,6 @@ class Library:
         else:
             assets = [a for a in assets if a["kind"] != "export"]
         return PhotoGroup(
-            p["id"], "", p["stem"], p["captured_at"], [FileAsset(**a) for a in assets]
+            p["id"], "", p["stem"], p["captured_at"],
+            [FileAsset(**{key:a[key] for key in ('id','photo_id','kind','path','sha256')}) for a in assets]
         )

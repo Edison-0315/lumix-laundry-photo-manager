@@ -18,6 +18,8 @@ def set_person(
         ids = list(dict.fromkeys(ids))
         # Validate all actual photos before _batch can commit any member.
         for ident in ids:
+            from .edit_tasks import assert_photo_not_active
+            assert_photo_not_active(library, ident)
             if library.catalog.photo(ident)['activity_id'] != person['activity_id']:
                 raise ValueError('调整人物仅支持同一活动的照片与目标人物，请先按活动筛选')
         return library._batch(
@@ -47,6 +49,8 @@ def rename_person(library, person_id, name):
         for p in library.catalog.photos(person["activity_id"]):
             if p["person_id"] != person_id:
                 continue
+            from .edit_tasks import assert_photo_not_active
+            assert_photo_not_active(library, p['id'])
             originals = library._fresh_assets(p)
             destinations = library._destinations(
                 originals,
@@ -136,6 +140,9 @@ def delete_people(
                     for p in library.catalog.photos(person["activity_id"])
                     if p["person_id"] == ident
                 ]
+                from .edit_tasks import assert_photo_not_active
+                for photo_id in ids:
+                    assert_photo_not_active(library, photo_id)
                 batch = library._batch(
                     ids,
                     lambda photo: library._move(

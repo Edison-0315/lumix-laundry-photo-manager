@@ -87,7 +87,7 @@ def _read_group(group, source, original):
 
 
 def get_compare_preview(library, scans, photo_id, scan_id=None, source='auto', original=False):
-    if source not in ('auto', 'jpeg', 'embedded', 'rendered'):
+    if source not in ('auto', 'jpeg', 'embedded', 'rendered', 'export'):
         raise ValueError('未知比较读取方式')
     if not isinstance(original, bool):
         raise ValueError('原始像素选项必须为布尔值')
@@ -98,7 +98,7 @@ def get_compare_preview(library, scans, photo_id, scan_id=None, source='auto', o
         return _read_group(group, source, original)
     with library.journal.access.read():
         library._ready()
-        group = library.group(photo_id)
+        group = library.group(photo_id, prefer_export=source == 'export')
         for asset in group.files:
             inside(library.root, asset.path)
         return _read_group(group, source, original)

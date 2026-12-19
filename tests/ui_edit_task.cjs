@@ -39,6 +39,7 @@ const server = http.createServer((req, res) => {
     const scroll = await page.locator('#gallery').evaluate(el=>el.scrollTop);
     await page.getByRole('button',{name:'开始修图',exact:true}).first().click();
     await page.locator('#edit-task-status').waitFor({state:'visible'});
+    await page.getByRole('button',{name:/展开修图详情/}).click();
     assert.equal(await page.locator('#edit-task-status [data-edit-task-heading]').textContent(), '修图流程 · 照片 4');
     assert.deepEqual(await page.locator('#edit-task-status [data-edit-step]').evaluateAll(nodes => nodes.map(node => ({
       step: node.dataset.editStep,
@@ -66,6 +67,7 @@ const server = http.createServer((req, res) => {
     await page.locator('.photo[data-id=p5]').click();
     await page.getByRole('button',{name:'开始修图',exact:true}).first().click();
     await page.evaluate(()=>{fixture.task.state='needs_confirmation';fixture.task.candidates=['C:/导出/a.jpg','C:/导出/b.jpg']});
+    await page.getByRole('button',{name:/展开修图详情/}).click();
     await page.getByRole('button',{name:'选择成片',exact:true}).click();
     assert.match(await page.locator('#edit-task-status [data-edit-step=export]').textContent(), /发现多张成片，请选择要收取的一张/);
     assert.equal(await page.locator('#edit-task-status [data-edit-step=export]').evaluate(node => node.classList.contains('current')), true);

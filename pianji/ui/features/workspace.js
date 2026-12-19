@@ -42,6 +42,7 @@ import { decorateControls } from "../icons.js";
 import { syncChrome } from "../chrome-motion.js";
 import {prepareSidebarDetails} from '../sidebar-motion.js';
 import {api} from '../api.js';
+import {setupThumbnailWheel} from '../thumbnail-size.js';
 import {
   enterWorkspaceFolder,
   stopWorkspaceTransition,
@@ -281,6 +282,7 @@ export function setupWorkspace({
     else syncSelection();
   };
   $("#thumb-size").oninput = (e) => setThumbnailSize(e.target.value);
+  setupThumbnailWheel();
   $("#thumb-smaller").onclick = () => setThumbnailSize(state.thumbSize - 40);
   $("#thumb-larger").onclick = () => setThumbnailSize(state.thumbSize + 40);
   $("#cancel-task").onclick = safe(cancel);

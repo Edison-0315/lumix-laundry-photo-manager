@@ -35,15 +35,24 @@ export function createCullingController({ refresh, render, renderInspector }) {
     return context;
   }
   function applySnapshot(result, ctx, clock, ratings = true, groupClock = ctx.groupClock) {
-    if (!active(ctx) || !result) return;
+    if (!active(ctx) || !result) return false;
+    let changed = false;
     if (ratings) for (const p of rows()) {
       const edit = ctx.edits.get(p.id);
-      p.rating = edit && (edit.version > clock || edit.promise || edit.error)
+      const value = edit && (edit.version > clock || edit.promise || edit.error)
         ? edit.value : result.ratings?.[p.id] ?? 0;
+      if ((p.rating || 0) !== value) changed = true;
+      p.rating = value;
     }
-    if (groupClock === ctx.groupClock) { ctx.stacks = result.stacks || []; state.reviewStacks = ctx.stacks; }
+    if (groupClock === ctx.groupClock) {
+      const stacks = result.stacks || [];
+      if (JSON.stringify(ctx.stacks) !== JSON.stringify(stacks)) changed = true;
+      ctx.stacks = stacks; state.reviewStacks = ctx.stacks;
+    }
     ctx.errors = result.errors || [];
+    const previousStack = state.stackId;
     normaliseStack();
+    return changed || previousStack !== state.stackId;
   }
   function normaliseStack() {
     if (state.stackId && !visibleStacks().some(g => g.id === state.stackId)) state.stackId = null;
@@ -68,8 +77,9 @@ export function createCullingController({ refresh, render, renderInspector }) {
         const result = await api('review_state', ctx.scan);
         if (!active(ctx) || ticket !== syncTicket) return;
         ctx.loadError = null;
-        applySnapshot(result, ctx, clock, true, groupClock);
+        const changed = applySnapshot(result, ctx, clock, true, groupClock);
         if (result.restore_task_id) watch(result.restore_task_id, ctx, '恢复来源评分', clock, groupClock);
+        return changed;
       } catch (e) { if (active(ctx)) ctx.loadError = e.message; }
       finally { ctx.syncing = null; if (active(ctx)) renderControls(); }
     })();
@@ -313,7 +323,9 @@ export function createCullingController({ refresh, render, renderInspector }) {
     const bar=el('section','culling-actions');bar.id='culling-actions';bar.setAttribute('aria-label','选片工具');
     const add=(id,text,fn)=>{const b=button(text,safe(fn),'outline');b.id=id;bar.append(b);return b};
     add('compare-selected','比较所选',()=>{});
-    add('suggest-stacks','建议候选组',suggest);add('cancel-review-task','取消',()=>job&&api('cancel_task',job.id));
+    const suggestButton=add('suggest-stacks','建议候选组',suggest);
+    suggestButton.title='把相似连拍建议分为候选组，方便比较与评分；不会自动选中、移动或删除照片。可在“折叠候选组”中查看和调整。';
+    add('cancel-review-task','取消',()=>job&&api('cancel_task',job.id));
     bar.append(selectControl('batch-rating','所选评分',[['','批量评分'],...Array.from({length:6},(_,n)=>[String(n),n?n+' 星':'清除评分'])],e=>{const value=e.target.value;e.target.value='';if(value!=='')safe(()=>rateSelection(Number(value)))()}));
     add('merge-stack','合并为组',()=>editStack('merge'));add('remove-stack','移出所选',()=>editStack('remove'));add('cover-stack','设为封面',()=>editStack('cover'));add('dissolve-stack','解散候选组',()=>editStack('dissolve'));
     bar.append(selectControl('saved-review-filters','保存筛选',[['','加载筛选']],e=>{const filter=state.savedReviewFilters.find(f=>f.id===e.target.value);e.target.value='';if(filter)safe(()=>loadFilter(filter))()}));
@@ -325,7 +337,9 @@ export function createCullingController({ refresh, render, renderInspector }) {
     mount(); const show=available();$('#culling-controls').hidden=!show;$('#culling-actions').hidden=!show;
     if (!show) return;
     const old=context,ctx=getContext();
-    if(old!==ctx) sync().then(()=>{if(active(ctx))draw()});
+    // Navigation has already drawn the cached source/library. An unchanged
+    // review acknowledgement must not replace those cards during its transition.
+    if(old!==ctx) sync().then(changed=>{if(changed&&active(ctx))draw()});
     normaliseStack();
     $('#rating-filter').value=state.ratingFilter;$('#stack-mode').value=state.stackMode;
     const count=selectionRows().length;

@@ -23,16 +23,21 @@ export function deleteDialog(ids, start) {
   );
 }
 export async function trashDialog(start, selectedIds = []) {
-  const rows = await api("list_photos", { trashed: true }),
+  const rows = window.pywebview?.api?.list_trash
+      ? await api("list_trash")
+      : await api("list_photos", { trashed: true }),
     m = modal("回收站");
   const chosen = new Set(
     selectedIds.filter((id) => rows.some((p) => p.id === id)),
   );
+  const photoCount = rows.filter(p => p.entry_kind !== 'detached_export').length;
+  const exportCount = rows.length - photoCount;
+  const scopeText = exportCount ? `${photoCount} 张照片 · ${exportCount} 个保留版本` : `${photoCount} 张照片`;
   m.content.append(
     el(
       "p",
       "",
-      `${rows.length} 张照片 · 仅当前照片库。单击选择或取消，支持多选；永久删除后不可恢复。`,
+      `${scopeText} · 仅当前照片库。单击选择或取消，支持多选；独立保留版本恢复至取消关联列表。永久删除后不可恢复。`,
     ),
   );
   const toolbar = el("div", "trash-toolbar"),
@@ -63,7 +68,7 @@ export async function trashDialog(start, selectedIds = []) {
       );
     info.setAttribute("aria-label", "选择 " + p.stem);
     info.append(
-      el("strong", "", p.stem),
+      el("strong", "", p.entry_kind === 'detached_export' ? (p.assets?.[0]?.path.split(/[\\/]/).pop() || p.stem) : p.stem),
       el(
         "span",
         "small muted",
@@ -72,7 +77,7 @@ export async function trashDialog(start, selectedIds = []) {
           "活动") +
           " · " +
           (p.file_count ?? assets(p).length) +
-          " 个关联文件" +
+          (p.entry_kind === 'detached_export' ? " 个文件 · 独立保留版本" : " 个关联文件") +
           (p.purge_pending
             ? " · 永久删除未完成，请重试"
             : p.missing
@@ -105,12 +110,15 @@ export async function trashDialog(start, selectedIds = []) {
         (sum, p) => sum + (p.file_count ?? assets(p).length),
         0,
       ),
-      confirm = modal("永久删除照片");
+      confirm = modal("永久删除回收站项目");
+    const selectedPhotos = selectedRows.filter(p => p.entry_kind !== 'detached_export').length;
+    const selectedExports = selectedRows.length - selectedPhotos;
+    const selectionText = selectedExports ? `${selectedPhotos} 张照片和 ${selectedExports} 个独立保留版本` : `${selectedPhotos} 张照片`;
     confirm.content.append(
       el(
         "p",
         "",
-        `将永久删除 ${ids.length} 张照片（${files} 个关联文件及保留版本）。此操作不可恢复，仅删除当前照片库回收站文件；SD 来源和正常照片保留。`,
+        `将永久删除 ${selectionText}（${files} 个文件及整组保留版本）。此操作不可恢复，仅删除当前照片库回收站文件；独立保留版本不连带原片，SD 来源和正常照片保留。`,
       ),
     );
     confirm.buttons.replaceChildren(
@@ -147,7 +155,7 @@ export async function trashDialog(start, selectedIds = []) {
     ),
   );
   function sync() {
-    count.textContent = `已选 ${chosen.size} 张`;
+    count.textContent = `已选 ${chosen.size} 项`;
     all.textContent =
       rows.length && rows.every((p) => chosen.has(p.id)) ? "取消全选" : "全选";
     all.disabled = !rows.length;

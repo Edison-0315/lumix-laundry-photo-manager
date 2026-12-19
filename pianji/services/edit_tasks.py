@@ -1,4 +1,4 @@
-"""Single-photo edit-task workflow on the existing Library context."""
+"""Persistent sequential edit workflow on the existing Library context."""
 
 from __future__ import annotations
 
@@ -35,7 +35,22 @@ def _task_row(library):
     return rows[0] if rows else None
 
 
-def _public_task(row, completed=False):
+def _queue_row(library):
+    rows = library.catalog.rows("SELECT * FROM edit_queue WHERE singleton=1")
+    return rows[0] if rows else None
+
+
+def _public_queue(row):
+    if not row:
+        return None
+    remaining = _decode(row["remaining_ids"], [])
+    completed = _decode(row["completed_ids"], [])
+    return {"id": row["id"], "remaining_ids": remaining[1:], "completed_ids": completed,
+            "remaining": len(remaining), "completed": len(completed),
+            "total": len(remaining) + len(completed)}
+
+
+def _public_task(row, completed=False, library=None):
     if not row:
         return None
     return {
@@ -44,6 +59,7 @@ def _public_task(row, completed=False):
         "seen_files": _decode(row["seen_files"], []),
         "candidates": _decode(row["candidates"], []),
         "completed": completed,
+        "queue": _public_queue(_queue_row(library)) if library else None,
     }
 
 
@@ -91,7 +107,7 @@ def _update_task(library, *, state=None, seen_files=None, candidates=None, error
                 values["error"],
             ),
         )
-    return _public_task(_task_row(library))
+    return _public_task(_task_row(library), library=library)
 
 
 def _set_error(library, message):
@@ -111,12 +127,15 @@ def assert_photo_not_active(library, photo_id):
     task = _task_row(library)
     if task and task["photo_id"] == photo_id:
         raise ValueError("请先结束当前修图任务，再移入回收站")
+    queue = _queue_row(library)
+    if queue and photo_id in _decode(queue["remaining_ids"], []):
+        raise ValueError("照片位于修图队列中，请先结束当前及剩余修图任务")
 
 
-def start_edit_task(library, photo_id, export_dir, return_context):
+def start_edit_task(library, photo_id, export_dir, return_context, *, _queued=False):
     with library.lock:
         library._ready()
-        if _task_row(library):
+        if _task_row(library) or (_queue_row(library) and not _queued):
             raise ValueError("已有进行中的修图任务，请先继续或结束当前任务")
         if not isinstance(return_context, dict):
             raise ValueError("返回位置无效")
@@ -132,12 +151,12 @@ def start_edit_task(library, photo_id, export_dir, return_context):
             "started_at": time.time(),
             "state": "watching",
             "return_context": _encode(return_context),
-            "seen_files": _encode([]),
+            "seen_files": _encode(_directory_receipts(output) if _queued else []),
             "candidates": _encode([]),
             "error": None,
         }
         insert = (
-            "INSERT INTO edit_task VALUES(?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO edit_task(singleton,id,photo_id,export_dir,started_at,state,return_context,seen_files,candidates,error,open_state) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             (
                 task["singleton"],
                 task["id"],
@@ -149,19 +168,166 @@ def start_edit_task(library, photo_id, export_dir, return_context):
                 task["seen_files"],
                 task["candidates"],
                 task["error"],
+                "pending" if _queued else "opened",
             ),
         )
         if photo["edited"]:
             library.journal.execute("edit_task_start", [], [insert], {"photo_id": photo_id})
         else:
             library._move(photo, edited=True, extra_sql=[insert])
-        return _public_task(_task_row(library))
+        return _public_task(_task_row(library), library=library)
 
 
 def current_edit_task(library):
     with library.lock:
         library._ready()
-        return _public_task(_task_row(library))
+        task = _task_row(library)
+        if not task and _queue_row(library):
+            return _activate_next(library)
+        return _public_task(task, library=library)
+
+
+def _directory_receipts(output):
+    receipts = []
+    for path in Path(output).iterdir():
+        if path.is_symlink() or path.is_junction() or not path.is_file():
+            continue
+        info = path.stat()
+        receipts.append({"path": str(path.resolve()), "size": info.st_size,
+                         "mtime_ns": info.st_mtime_ns})
+    return receipts
+
+
+def _activity(library, activity_id):
+    if not library.catalog.rows("SELECT id FROM activities WHERE id=? AND NOT EXISTS "
+                                "(SELECT 1 FROM deleted_activities WHERE activity_id=activities.id)",
+                                (activity_id,)):
+        raise ValueError("活动不存在")
+
+
+def get_export_directory(library, activity_id):
+    with library.lock:
+        library._ready()
+        _activity(library, activity_id)
+        rows = library.catalog.rows("SELECT path FROM activity_edit_directories WHERE activity_id=?", (activity_id,))
+        path = rows[0]["path"] if rows else None
+        error = None
+        if path:
+            try:
+                _validate_export_dir(library, path)
+            except (ValueError, OSError) as failure:
+                error = str(failure)
+        return {"activity_id": activity_id, "path": path, "valid": bool(path and not error), "error": error}
+
+
+def set_export_directory(library, activity_id, export_dir):
+    with library.lock:
+        library._ready()
+        _activity(library, activity_id)
+        output = _validate_export_dir(library, export_dir)
+        task = _task_row(library)
+        is_current = bool(task and library.catalog.photo(task["photo_id"])["activity_id"] == activity_id)
+        receipts = _directory_receipts(output) if is_current else []
+        queue = _queue_row(library)
+        with library.catalog.connect() as db:
+            db.execute("INSERT INTO activity_edit_directories VALUES(?,?) ON CONFLICT(activity_id) DO UPDATE SET path=excluded.path", (activity_id, str(output)))
+            if queue:
+                directories = _decode(queue["export_dirs"], {})
+                directories[activity_id] = str(output)
+                db.execute("UPDATE edit_queue SET export_dirs=? WHERE singleton=1", (_encode(directories),))
+            if is_current:
+                db.execute("UPDATE edit_task SET export_dir=?,started_at=?,seen_files=?,candidates='[]',state='watching',error=NULL WHERE singleton=1",
+                           (str(output), time.time(), _encode(receipts)))
+        return get_export_directory(library, activity_id)
+
+
+def start_edit_queue(library, photo_ids, export_dirs, return_context):
+    with library.lock:
+        library._ready()
+        if _task_row(library) or _queue_row(library):
+            raise ValueError("已有进行中的修图任务，请先继续或结束当前任务")
+        if not isinstance(photo_ids, (list, tuple)) or not photo_ids:
+            raise ValueError("请选择要修图的照片")
+        if not isinstance(return_context, dict) or not isinstance(export_dirs, dict):
+            raise ValueError("修图队列参数无效")
+        ids = list(dict.fromkeys(photo_ids))
+        directories = {}
+        for ident in ids:
+            photo = library.catalog.photo(ident)
+            activity = photo["activity_id"]
+            if activity not in export_dirs:
+                raise ValueError("请先为活动选择导出文件夹")
+            directories[activity] = str(_validate_export_dir(library, export_dirs[activity]))
+        with library.catalog.connect() as db:
+            db.execute("INSERT INTO edit_queue VALUES(1,?,?,?,?,?)",
+                       (uid(), _encode(ids), "[]", _encode(directories), _encode(return_context)))
+            for activity, path in directories.items():
+                db.execute("INSERT INTO activity_edit_directories VALUES(?,?) ON CONFLICT(activity_id) DO UPDATE SET path=excluded.path", (activity, path))
+        return _activate_next(library)
+
+
+def _activate_next(library):
+    queue = _queue_row(library)
+    if not queue:
+        return None
+    remaining = _decode(queue["remaining_ids"], [])
+    if not remaining:
+        return None
+    ident = remaining[0]
+    try:
+        photo = library.catalog.photo(ident)
+        directory = _decode(queue["export_dirs"], {})[photo["activity_id"]]
+        return start_edit_task(library, ident, directory,
+                               _decode(queue["return_context"], {}), _queued=True)
+    except Exception as error:
+        # Never skip a failed or missing item. Persisted queue remains the source
+        # of truth even if no task can yet be materialized after a crash.
+        return {"id": queue["id"], "photo_id": ident, "state": "error",
+                "error": str(error), "open_state": "pending", "export_dir": "",
+                "return_context": _decode(queue["return_context"], {}),
+                "queue": _public_queue(queue), "candidates": [], "seen_files": []}
+
+
+def claim_pending_open(library):
+    with library.lock:
+        library._ready()
+        current_edit_task(library)
+        task = _task_row(library)
+        if not task or task["open_state"] != "pending":
+            return None
+        try:
+            _validate_export_dir(library, task["export_dir"])
+        except (OSError, ValueError) as error:
+            _set_error(library, str(error))
+            return None
+        with library.catalog.connect() as db:
+            db.execute("UPDATE edit_task SET open_state='opening',state='watching',error=NULL WHERE singleton=1 AND id=?", (task["id"],))
+        return _public_task(_task_row(library), library=library)
+
+
+def record_opened(library, task_id):
+    with library.lock:
+        library._ready()
+        with library.catalog.connect() as db:
+            db.execute("UPDATE edit_task SET open_state='opened',state='watching',error=NULL WHERE singleton=1 AND id=?", (task_id,))
+        return current_edit_task(library)
+
+
+def record_open_failed(library, task_id, message):
+    with library.lock:
+        library._ready()
+        with library.catalog.connect() as db:
+            db.execute("UPDATE edit_task SET open_state='failed',state='error',error=? WHERE singleton=1 AND id=?", (str(message), task_id))
+        return current_edit_task(library)
+
+
+def prepare_retry(library):
+    with library.lock:
+        library._ready()
+        current_edit_task(library)
+        with library.catalog.connect() as db:
+            db.execute("UPDATE edit_task SET open_state='pending',state='watching',error=NULL WHERE singleton=1")
+        return current_edit_task(library)
 
 
 def _is_temporary(path):
@@ -216,17 +382,30 @@ def _verify_final(path):
 def _complete_task(library, task, path):
     path = _inside(task["export_dir"], path)
     _verify_final(path)
+    queue = _queue_row(library)
+    extra_sql = [("DELETE FROM edit_task WHERE singleton=1", ())]
+    if queue:
+        remaining = _decode(queue["remaining_ids"], [])
+        if not remaining or remaining[0] != task["photo_id"]:
+            raise ValueError("修图队列与当前照片不一致，请结束队列后重试")
+        completed = [*_decode(queue["completed_ids"], []), task["photo_id"]]
+        if len(remaining) > 1:
+            extra_sql.append(("UPDATE edit_queue SET remaining_ids=?,completed_ids=? WHERE singleton=1",
+                              (_encode(remaining[1:]), _encode(completed))))
+        else:
+            extra_sql.append(("DELETE FROM edit_queue WHERE singleton=1", ()))
     library.link_export(
         task["photo_id"],
         path,
         move_originals=False,
-        extra_sql=[("DELETE FROM edit_task WHERE singleton=1", ())],
+        extra_sql=extra_sql,
     )
     return {
         "state": "completed",
         "photo_id": task["photo_id"],
         "return_context": _decode(task["return_context"], {}),
         "collected_path": str(path),
+        "queue": _public_queue(_queue_row(library)),
     }
 
 
@@ -234,11 +413,18 @@ def collect_edit_task(library, stable_sizes):
     """Collect stable external work files and final candidates for one task."""
     with library.lock:
         library._ready()
+        current = current_edit_task(library)
         task = _task_row(library)
         if not task:
-            return None
+            return current
+        if task["open_state"] != "opened":
+            try:
+                _validate_export_dir(library, task["export_dir"])
+            except (ValueError, OSError) as error:
+                return _set_error(library, str(error))
+            return _public_task(task, library=library)
         if task["state"] == "needs_confirmation":
-            return _public_task(task)
+            return _public_task(task, library=library)
         try:
             library.sync_sidecars(task["photo_id"])
             seen = _decode(task["seen_files"], [])
@@ -310,12 +496,16 @@ def finish_edit_task(library):
     with library.lock:
         library._ready()
         task = _task_row(library)
-        if not task:
+        queue = _queue_row(library)
+        if not task and not queue:
             return None
+        remaining = _decode(queue["remaining_ids"], []) if queue else [task["photo_id"]]
         with library.catalog.connect() as db:
             db.execute("DELETE FROM edit_task WHERE singleton=1")
+            db.execute("DELETE FROM edit_queue WHERE singleton=1")
         return {
             "state": "finished",
-            "photo_id": task["photo_id"],
-            "return_context": _decode(task["return_context"], {}),
+            "photo_id": task["photo_id"] if task else remaining[0],
+            "return_context": _decode((task or queue)["return_context"], {}),
+            "stopped_photo_ids": remaining,
         }

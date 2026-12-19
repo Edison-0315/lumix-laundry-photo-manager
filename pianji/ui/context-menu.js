@@ -3,9 +3,9 @@ import {syncSelection,openViewer} from './gallery.js';
 import {reducedMotion} from './motion.js';
 import {attachGlass} from './glass.js';
 import {icon} from './icons.js';
-let menu=null,origin=null,menuGlass=null;
+let menu=null,origin=null,menuGlass=null,scrollBoundary=null;
 const close=(focus=false)=>{
-  const outgoing=menu,glass=menuGlass;menu=null;menuGlass=null;
+  const outgoing=menu,glass=menuGlass;menu=null;menuGlass=null;scrollBoundary=null;
   if(outgoing){
     if(reducedMotion()){glass?.destroy();outgoing.remove()}
     else{
@@ -20,7 +20,7 @@ const close=(focus=false)=>{
   if(focus)origin?.focus();
 };
 export function commandMenu(x,y,title,entries,options={}){
-  close();origin=document.activeElement;menu=el('div','context-menu');menu.setAttribute('role','menu');menu.setAttribute('aria-label',title);menu.append(el('div','menu-heading',title));
+  close();origin=document.activeElement;scrollBoundary=(options.anchor||document.elementFromPoint(x,y))?.closest('#gallery,.sidebar-navigation,#inspector,dialog')||null;menu=el('div','context-menu');menu.setAttribute('role','menu');menu.setAttribute('aria-label',title);menu.append(el('div','menu-heading',title));
   for(const item of entries){const b=button(item.name,()=>{close();Promise.resolve().then(item.fn).catch(error)},item.danger?'danger':'');if(item.icon)b.prepend(icon(item.icon));b.disabled=Boolean(item.disabled);b.setAttribute('role','menuitem');menu.append(b)}
   if(options.glass)menuGlass=attachGlass(menu,{radius:14,strength:10,blur:14});
   placeMenu(x,y);menu.querySelector('button:not(:disabled)')?.focus();
@@ -34,7 +34,7 @@ function placeMenu(x,y){
 export function setupContextMenu(actions,inspect){
   const show=(x,y)=>{
     close();const rows=visible().filter(p=>selected().has(p.id));if(!rows.length)return;
-    origin=document.activeElement;menu=el('div','context-menu');menu.setAttribute('role','menu');menu.setAttribute('aria-label',`已选 ${rows.length} 张照片`);
+    origin=document.activeElement;scrollBoundary=$('#gallery');menu=el('div','context-menu');menu.setAttribute('role','menu');menu.setAttribute('aria-label',`已选 ${rows.length} 张照片`);
     menu.append(el('div','menu-heading',`已选 ${rows.length} 张照片`));
     const add=(name,fn,disabled=false,danger=false)=>{const b=button(name,()=>{close();Promise.resolve().then(fn).catch(error)},danger?'danger':'');b.setAttribute('role','menuitem');b.disabled=disabled;menu.append(b)};
     add('查看大图',()=>openViewer(current()?.id||rows[0].id),rows.length!==1);
@@ -58,7 +58,9 @@ export function setupContextMenu(actions,inspect){
   });
   $('#more-actions').onclick=()=>{const r=$('#more-actions').getBoundingClientRect();show(r.left,r.top)};
   document.addEventListener('pointerdown',e=>{if(menu&&!menu.contains(e.target))close()});
-  document.addEventListener('scroll',()=>close(),true);window.addEventListener('resize',()=>close());
+  // Inspector replacement can clamp its scroll after a photo menu opens.
+  // Only scrolling the menu's own surface or an ancestor invalidates its anchor.
+  document.addEventListener('scroll',e=>{if(menu&&(!scrollBoundary||e.target===document||e.target===scrollBoundary||e.target?.contains?.(scrollBoundary)))close()},true);window.addEventListener('resize',()=>close());
   document.addEventListener('keydown',e=>{
     if(menu){
       if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();close(true);return}

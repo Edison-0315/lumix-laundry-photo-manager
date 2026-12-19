@@ -43,20 +43,24 @@ export function createIdentitiesController({refresh,render}) {
   }
   async function openIdentity(id,returnFolder=null) {
     if(state.busy)return;
+    if(!returnFolder&&state.view==='library'&&state.identityId===id&&state.activity===null&&state.stage==='all'&&state.browse==='photos'&&state.date==='all'){beginNavigation();return;}
+    const loaded=state.identities.some(row=>row.id===id);
     beginNavigation();remember(returnFolder);resetLibrarySelection();
     state.libraryScope='activity';state.identityId=id;state.activity=null;state.person='all';state.stage='all';
     state.browse='photos';state.date='all';state.view='library';
     // The index already owns the complete current catalog snapshot. Commit its
     // folder navigation synchronously so ViewTransition captures the new grid.
-    if(returnFolder){state.people=[];render();requestAnimationFrame(revealActive);return}
+    if(returnFolder||loaded){state.people=[];render();requestAnimationFrame(revealActive);return}
     await refresh();
     requestAnimationFrame(revealActive);
   }
   async function openIndex(){
     if(state.busy)return;
+    if(state.view==='library'&&state.libraryScope==='identities'&&state.browse==='folders'&&state.stage==='all'&&state.date==='all'){beginNavigation();return;}
     beginNavigation();remember();resetLibrarySelection();
     state.view='library';state.libraryScope='identities';state.activity=null;state.identityId=null;state.person='all';state.browse='folders';state.stage='all';state.date='all';state.peopleCollapsed=false;
-    await refresh();
+    state.people=[];
+    render();
   }
   function create() {
     const m=modal('新建人物身份'),name=field(m.content,'全局人物名称');name.maxLength=200;

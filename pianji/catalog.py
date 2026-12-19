@@ -42,6 +42,10 @@ class Catalog:
         migrate(self)
         from .catalog_identities import migrate as migrate_identities
         migrate_identities(self)
+        from .catalog_edit_workflow import migrate as migrate_edit_workflow
+        migrate_edit_workflow(self)
+        from .catalog_export_versions import migrate as migrate_export_versions
+        migrate_export_versions(self)
 
     @contextmanager
     def connect(self):
@@ -96,6 +100,8 @@ class Catalog:
         attach_photo_ids(self,rows)
         for p in rows:
             p['assets']=self.assets(p['id'])
+        from .catalog_export_versions import attach_photos
+        attach_photos(self,rows)
         return rows
 
     def photo(self,ident,include_trashed=False):
@@ -103,7 +109,9 @@ class Catalog:
         if not rows: raise ValueError('照片不存在')
         if not include_trashed and self.rows('SELECT photo_id FROM trashed_photos WHERE photo_id=?',(ident,)):raise ValueError('照片在回收站中，请先恢复')
         from .catalog_identities import photo_ids
-        p=rows[0]; p['assets']=self.assets(ident); p['identity_ids']=photo_ids(self,p); return p
+        p=rows[0]; p['assets']=self.assets(ident); p['identity_ids']=photo_ids(self,p)
+        from .catalog_export_versions import attach_photo
+        return attach_photo(self,p)
 
     def assets(self,photo_id): return self.rows('SELECT * FROM assets WHERE photo_id=? ORDER BY rowid',(photo_id,))
 

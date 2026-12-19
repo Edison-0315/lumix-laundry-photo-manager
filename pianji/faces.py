@@ -71,11 +71,14 @@ class FaceEngine:
                 result.faces.append(Face(row[:4].tolist(),float(row[-1]),normalized(vec)))
         return result
 
-def classify_activity(lib,activity_id,engine,cancel=lambda:False,progress=lambda n,t,m:None):
+def classify_activity(lib,activity_id,engine,cancel=lambda:False,progress=lambda n,t,m:None,photo_ids=None):
     report={'classified':0,'skipped':0,'errors':[],'cancelled':False}
     with lib.lock:
         lib._ready()
         photos=lib.catalog.photos(activity_id)
+        if photo_ids is not None:
+            requested=set(photo_ids)
+            photos=[p for p in photos if p['id'] in requested]
         for n,p in enumerate(photos):
             if cancel(): report['cancelled']=True; break
             try:

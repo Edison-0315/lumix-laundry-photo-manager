@@ -175,3 +175,26 @@ def test_compare_embedded_raw_pixels_follow_raw_orientation_once(tmp_path, monke
         assert raw_path.read_bytes() == b'portrait RAW stand-in'
     finally:
         bridge._close()
+
+def test_export_original_matches_cover_instead_of_original_jpeg(tmp_path):
+    bridge, group, _ = bridge_for_source(tmp_path)
+    from pianji.library import Library
+    bridge._lib = Library(tmp_path / 'library')
+    bridge._lib.import_groups([group], 'event')
+    photo_id = bridge._lib.catalog.photos()[0]['id']
+    export = tmp_path / 'finished.jpg'
+    Image.new('RGB', (2700, 1800), 'blue').save(export)
+    bridge._lib.link_export(photo_id, export)
+    cover_id = bridge._lib.catalog.photo(photo_id)['primary_export_id']
+    Image.new('RGB', (1500, 1000), 'green').save(export)
+    bridge._lib.link_export(photo_id, export)
+    assert bridge.set_export_cover(photo_id, cover_id)['ok']
+    try:
+        result = bridge.get_compare_preview(photo_id, None, 'export', True)
+        assert result['ok'], result
+        full = result['data']
+        assert full['original'] and (full['width'], full['height']) == (2700, 1800)
+        with Image.open(BytesIO(base64.b64decode(full['url'].split(',')[1]))) as image:
+            assert image.getpixel((100, 100))[2] > 200
+    finally:
+        bridge._close()
