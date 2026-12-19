@@ -156,7 +156,7 @@ def _validate(db):
         raise ValueError('库内存在未完成的文件操作')
 
 
-def backup(lib, parent, full, blocked=(), cancel=lambda: False, progress=lambda n, t, m: None, meta_out=None):
+def backup(lib, parent, full, blocked=(), cancel=lambda: False, progress=lambda n, t, m: None, meta_out=None, publish=lambda: None):
     parent = _parent(lib, parent, blocked)
     target = _target(parent, '完整备份' if full else '管理数据备份')
     with lib.lock, lib.journal.access.read(), tempfile.TemporaryDirectory(dir=parent) as tmp:
@@ -164,6 +164,7 @@ def backup(lib, parent, full, blocked=(), cancel=lambda: False, progress=lambda 
         stage = Path(tmp)/'snapshot'
         stage.mkdir()
         data = stage/'catalog.sqlite3'
+        _check_space(parent, (lib.catalog.meta/'catalog.sqlite3').stat().st_size)
         with closing(sqlite3.connect(data)) as db:
             with lib.catalog.connect() as source:
                 _idle(source)
@@ -174,6 +175,8 @@ def backup(lib, parent, full, blocked=(), cancel=lambda: False, progress=lambda 
         needed = data.stat().st_size if data.is_file() else 0
         if full:
             for _, _, value, _ in rows:
+                if cancel():
+                    raise InterruptedError('已取消备份')
                 p = _managed(lib.root, value)
                 if p.is_file():
                     needed += p.stat().st_size
@@ -200,6 +203,9 @@ def backup(lib, parent, full, blocked=(), cancel=lambda: False, progress=lambda 
         manifest = dict(format='lumix-1', root=str(lib.root), full=full,
                         database=digest(data), hashes=hashes, changed=changed)
         (stage/'backup.json').write_text(json.dumps(manifest,ensure_ascii=False),encoding='utf8')
+        if cancel():
+            raise InterruptedError('已取消备份')
+        publish()
         stage.rename(target)
         if isinstance(meta_out, dict):
             meta_out.update(path=str(target), count=len(rows), changed=changed, bytes=needed)
@@ -260,7 +266,7 @@ def _receipt_issues(lib, db, rows):
             yield f'缺少回收站归属凭证，保留文件 · {path}'
 
 
-def restore(lib, folder, parent, blocked=(), cancel=lambda: False, progress=lambda n, t, m: None):
+def restore(lib, folder, parent, blocked=(), cancel=lambda: False, progress=lambda n, t, m: None, publish=lambda: None):
     folder = Path(folder).resolve(strict=True)
     parent = _parent(lib, parent, [*blocked,folder])
     target = _target(parent, '恢复的照片库')
@@ -274,16 +280,20 @@ def restore(lib, folder, parent, blocked=(), cancel=lambda: False, progress=lamb
         lib._ready()
         stage = Path(tmp)/'library'
         data = stage/'.片集'/'catalog.sqlite3'
-        _copy(checked_path(folder,folder/'catalog.sqlite3'), data, manifest['database'])
+        database = checked_path(folder,folder/'catalog.sqlite3')
+        _check_space(parent, database.stat().st_size)
+        _copy(database, data, manifest['database'])
         existing = {}
         if not manifest['full']:
             with lib.catalog.connect() as current:
-                for _,_,value,_ in _inventory(current):
+                inventory = _inventory(current)
+                for n,(_,_,value,_) in enumerate(inventory,1):
                     if cancel():
                         raise InterruptedError('已取消恢复')
                     path = _managed(lib.root, value)
                     if path.is_file():
                         existing[digest(path)] = path
+                    progress(n,len(inventory),'正在核对当前库文件')
         with closing(sqlite3.connect(data)) as db:
             db.execute('PRAGMA trusted_schema=OFF')
             _validate(db)
@@ -293,6 +303,8 @@ def restore(lib, folder, parent, blocked=(), cancel=lambda: False, progress=lamb
             needed = data.stat().st_size if data.is_file() else 0
             sources = []
             for index, (_, _, value, _) in enumerate(rows):
+                if cancel():
+                    raise InterruptedError('已取消恢复')
                 sha = manifest['hashes'][index]
                 source = (checked_path(folder, folder/'files'/str(index)) if manifest['full']
                           else existing.get(sha))
@@ -326,5 +338,8 @@ def restore(lib, folder, parent, blocked=(), cancel=lambda: False, progress=lamb
                            (uid(),'snapshot_'+kind,payload))
             db.commit()
             _validate(db)
+        if cancel():
+            raise InterruptedError('已取消恢复')
+        publish()
         stage.rename(target)
     return str(target)

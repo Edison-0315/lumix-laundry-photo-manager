@@ -80,7 +80,7 @@ const server=http.createServer((req,res)=>{
     for(const c of await modal.locator('input').all())await c.check();
     await save();await p.waitForFunction(()=>log.delivery);
     const [ids,...opts]=await p.evaluate(()=>log.delivery);
-    assert.deepEqual(ids.sort(),['p0','p1']);assert.deepEqual(opts,[true,true,'k']);
+    assert.deepEqual(ids.sort(),['p0','p1']);assert.deepEqual(opts,[true,true,'k',true]);
     assert.deepEqual(errors,[]);console.log('PASS 0.20 album, person progress, notes, selected JPEG/ZIP scope');
   }catch(e){console.log(errors,await p.locator('body').innerText().then(s=>s.slice(-360)));throw e}
   finally{await browser.close();server.close()}

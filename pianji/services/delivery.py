@@ -109,7 +109,7 @@ def _check_space(dest, needed_bytes):
         raise ValueError(f'目标磁盘可用空间不足（约需 {need_mb:.1f} MB，当前可用 {free_mb:.1f} MB），请更换文件夹或清理空间')
 
 
-def write(lib, snapshot, destination, archive, sources, cancel=lambda: False, progress=lambda n, t, m: None):
+def write(lib, snapshot, destination, archive, sources, cancel=lambda: False, progress=lambda n, t, m: None, publish=lambda: None):
     root=Path(destination).resolve(strict=True)
     if any(root.is_relative_to(Path(p).resolve()) for p in [lib.root,*sources]):
         raise ValueError('请选择照片库和选片来源以外的文件夹')
@@ -146,6 +146,9 @@ def write(lib, snapshot, destination, archive, sources, cancel=lambda: False, pr
         for n in range(1,100001):
             target=root/('返图'+('' if n==1 else f' ({n})')+('.zip' if archive else ''))
             if not target.exists() and not target.is_symlink():
+                if cancel():
+                    raise InterruptedError('已取消返图导出')
+                publish()
                 output.rename(target)
                 return str(target)
         raise ValueError('请更换输出文件夹')

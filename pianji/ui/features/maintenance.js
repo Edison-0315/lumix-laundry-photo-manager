@@ -2,6 +2,7 @@ import {api} from '../api.js';
 import {state,el,button} from '../store.js';
 import {invalidateLibraryPreviews} from '../previews.js';
 import {reducedMotion} from '../motion.js';
+import {followTransfer} from './transfer-progress.js';
 
 export function maintenancePanel(m, run, home, refresh){
   const call=(action,key=null)=>api('library_maintenance',action,key);
@@ -70,18 +71,16 @@ export function maintenancePanel(m, run, home, refresh){
     const restore=mode==='restore';
     const baseText=restore?'先选备份目录，再选新库的保存位置。正在等待选择或校验文件…':'请选择备份位置。复制和校验期间请勿关闭程序。';
     show(baseText);
-    const started=Date.now();
-    const timer=setInterval(()=>{
-      const sec=Math.floor((Date.now()-started)/1000);
-      if(sec>=3&&report.firstElementChild)report.firstElementChild.textContent=`${baseText}（已进行 ${sec} 秒）`;
-    },1000);
-    let result;
-    try{result=await call(mode)}finally{clearInterval(timer)}
+    const job=await api('library_maintenance',mode,null,true);
+    if(job?.task_id)report.replaceChildren();
+    const result=await followTransfer(report,job);
+    if(result?.cancelled)return show(restore?'已取消恢复，未创建新库':'已取消备份，未生成备份目录');
     if(!result)return show('已取消选择');
     const path=typeof result==='string'?result:result.path;
     const changed=typeof result==='object'?Number(result.changed||0):0;
     const lines=[path];
-    if(!restore&&changed>0)lines.push(`提示：有 ${changed} 个文件的当前内容与最初登记哈希不同（如外部重新保存的工程），已按当前字节完整备份。`);
+    if(!restore&&changed>0)lines.push(`提示：有 ${changed} 个文件的当前内容与最初登记哈希不同（如外部重新保存的工程），`+
+      (mode==='full'?'已按当前字节完整备份。':'已记录当前校验值，管理数据备份不含照片文件。'));
     show(restore?'新库已恢复，可返回并选择「打开已有照片库」':'备份已完成',lines);
   }
   section('备份与恢复','管理数据备份需要当前库中的照片配合恢复。完整备份包括登记的原片、成片、工程和回收站。恢复时先选备份目录，再选保存位置，只生成新库。',

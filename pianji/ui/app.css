@@ -21,3 +21,12 @@
 .maintenance-list{max-height:21vh;overflow:auto;user-select:text;margin-top:6px}
 .maintenance-list>div{padding:5px 0;line-height:1.5}
 .maintenance-report button{margin-top:10px}
+.transfer-status{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;margin-top:10px;font-variant-numeric:tabular-nums}
+.transfer-status progress,.transfer-status .field-error{grid-column:1/-1;width:100%}
+.transfer-status progress{height:8px;accent-color:var(--accent)}
+.transfer-status .field-error:empty{display:none}
+@media(prefers-reduced-motion:no-preference){
+  .transfer-status{animation:transfer-enter .2s ease-out}
+  .transfer-status progress::-webkit-progress-value{transition:width .14s ease-out}
+  @keyframes transfer-enter{from{opacity:0;transform:translateY(4px)}}
+}

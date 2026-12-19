@@ -16,25 +16,42 @@ class JobManager:
     def submit_background(self,kind,fn):
         return self._submit(self._background_executor,kind,fn)
 
-    def _submit(self,executor,kind,fn):
+    def submit_transfer(self,kind,fn):
+        return self._submit(self._executor,kind,fn,staged=True)
+
+    def _submit(self,executor,kind,fn,staged=False):
         ident=uid(); event=threading.Event()
         with self._lock: self._tasks[ident]=TaskSnapshot(ident,message=kind); self._events[ident]=event
         def progress(done,total,message):
             with self._lock:
                 s=self._tasks[ident]; s.done=done; s.total=total; s.message=message
+        def publish():
+            # Serialize the final rename decision with cancel_task and close.
+            with self._lock:
+                if event.is_set():
+                    raise InterruptedError('已取消')
+                task = self._tasks[ident]
+                task.status = 'publishing'
+                task.message = '正在完成写入，请勿关闭程序'
+
         def run():
             if event.is_set():
                 with self._lock:self._tasks[ident].status='cancelled';self._tasks[ident].result={'cancelled':True}
                 return
-            with self._lock: self._tasks[ident].status='running'
+            with self._lock: self._tasks[ident].status='cancelling' if event.is_set() else 'running'
             try:
-                result=fn(event.is_set,progress)
+                result=fn(event.is_set,progress,publish) if staged else fn(event.is_set,progress)
                 with self._lock:
                     s=self._tasks[ident]; s.result=result
                     s.errors=result.get('errors',[]) if isinstance(result,dict) else []
                     cancelled=event.is_set() or (isinstance(result,dict) and result.get('cancelled'))
                     s.status='cancelled' if cancelled else ('partial' if s.errors else 'succeeded')
             except Exception as e:
+                if staged and isinstance(e, InterruptedError) and event.is_set():
+                    with self._lock:
+                        s=self._tasks[ident]; s.status='cancelled'; s.message='已取消'
+                        s.result={'cancelled':True}
+                    return
                 logging.exception('Background task failed: %s',kind)
                 with self._lock:
                     s=self._tasks[ident]; s.status='failed'; s.errors=[{'message':str(e)}]; s.message=str(e)
@@ -49,12 +66,16 @@ class JobManager:
     def cancel_task(self,ident):
         with self._lock:
             if ident not in self._tasks: raise ValueError('任务不存在')
-            self._events[ident].set()
-            if self._tasks[ident].status in ('running','queued'): self._tasks[ident].status='cancelling'
+            if self._tasks[ident].status in ('running','queued'):
+                self._events[ident].set()
+                self._tasks[ident].status='cancelling'
         return self.get_task(ident)
 
     def close(self):
-        for event in self._events.values(): event.set()
+        with self._lock:
+            for ident,event in self._events.items():
+                if self._tasks[ident].status != 'publishing':
+                    event.set()
         self._executor.shutdown(wait=True,cancel_futures=False)
         self._background_executor.shutdown(wait=True,cancel_futures=False)
 

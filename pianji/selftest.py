@@ -59,6 +59,23 @@ def run(root):
             p=bridge._lib.catalog.photo(p['id']);assert p['edited'] and p['manual_person'] and p['primary_export_id']
             assert all(Path(a['path']).is_file() for a in p['assets'])
             result['checks'].append('real scan/import/manual person/stage/export/preview')
+            original_dialog=bridge._dialog
+            try:
+                bridge._dialog=lambda _:str(root)
+                preview=check(bridge.delivery_preview([p['id']],True))
+                for archive in (False, True):
+                    task=check(bridge.export_delivery([p['id']],True,archive,preview['token'],True))
+                    output=Path(wait(task['task_id'])['path'])
+                    assert output.parent == root
+                    if archive:
+                        import zipfile
+                        with zipfile.ZipFile(output) as z:
+                            assert len(z.namelist())==2 and z.testzip() is None
+                    else:
+                        assert len([f for f in output.rglob('*') if f.is_file()])==2
+                    result['checks'].append('packaged background delivery '+('ZIP' if archive else 'folder'))
+            finally:
+                bridge._dialog=original_dialog
             from .faces import FaceEngine
             engine=FaceEngine(resource_root()/'models');faces=engine.detect_and_embed(bridge._lib.group(p['id']))
             result['face_count']=len(faces.faces);result['checks'].append('bundled YuNet/SFace execute')
@@ -71,10 +88,12 @@ def run(root):
             try:
                 for kind in ('metadata','full'):
                     bridge._dialog=lambda _:str(root)
-                    backup=check(bridge.library_maintenance(kind))
+                    task=check(bridge.library_maintenance(kind,None,True))
+                    backup=wait(task['task_id'])['path']
                     locations=iter([backup,str(root)])
                     bridge._dialog=lambda _:next(locations)
-                    restored=Library(check(bridge.library_maintenance('restore')))
+                    task=check(bridge.library_maintenance('restore',None,True))
+                    restored=Library(wait(task['task_id'])['path'])
                     try:
                         assert not maintenance.check(restored,True)['issues']
                         assert not restored.restore_photos([p['id']])['errors']

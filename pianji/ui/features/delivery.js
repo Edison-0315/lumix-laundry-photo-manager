@@ -1,6 +1,7 @@
 import {state,el,toast} from '../store.js';
 import {api} from '../api.js';
 import {modal,field} from '../core/modal.js';
+import {followTransfer} from './transfer-progress.js';
 
 export function deliveryDialog(photos,label){
   const ids=[...new Set(photos.map(p=>p.id))];
@@ -17,7 +18,10 @@ export function deliveryDialog(photos,label){
     cancel.disabled=jpeg.disabled=zip.disabled=true;
     submit.textContent='正在导出…';
     try{
-      const path=await api('export_delivery',ids,jpeg.checked,zip.checked,token);
+      const job=await api('export_delivery',ids,jpeg.checked,zip.checked,token,true);
+      const result=await followTransfer(m.content,job);
+      if(result?.cancelled)throw Error('已取消导出，未生成返图副本');
+      const path=result?.path||result;
       if(!path)throw Error('未选择导出位置');
       toast('已导出到 '+path);
     }finally{

@@ -219,7 +219,7 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge, PickBridge):
 
     def _check_switch(self):
         if any(
-            s.status in ("running", "queued", "cancelling")
+            s.status in ("running", "queued", "cancelling", "publishing")
             for ident, s in list(self._jobs._tasks.items())
             if ident != self._edit_poll_task_id
         ):
@@ -434,7 +434,7 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge, PickBridge):
         )
 
     @api
-    def library_maintenance(self, action, token=None):
+    def library_maintenance(self, action, token=None, background=False):
         from .services import maintenance
         lib = self._library()
         if action in ('cache', 'clear'):
@@ -468,7 +468,17 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge, PickBridge):
                 return None
             if self._lib is not lib:
                 raise ValueError('照片库已切换')
-            return maintenance.restore(lib, folder, parent, blocked)
+            if not background:
+                return maintenance.restore(lib, folder, parent, blocked)
+        if background:
+            def transfer(cancel,progress,publish):
+                if action == 'restore':
+                    path = maintenance.restore(lib,folder,parent,blocked,cancel,progress,publish)
+                    return {'path':path}
+                info = {}
+                maintenance.backup(lib,folder,action=='full',blocked,cancel,progress,info,publish)
+                return info
+            return {'task_id':self._jobs.submit_transfer('正在核对备份文件',transfer)}
         return maintenance.backup(lib, folder, action == 'full', blocked)
 
     @api
@@ -493,9 +503,11 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge, PickBridge):
         return dict(snapshot,finals=finals,originals=len(files)-finals)
 
     @api
-    def export_delivery(self, ids, originals, archive, token):
+    def export_delivery(self, ids, originals, archive, token, background=False):
         from .services import delivery
         lib=self._library()
+        if background:
+            self._check_switch()
         target=self._pick('export_folder')
         if not target:
             return None
@@ -505,6 +517,11 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge, PickBridge):
         if snapshot['token']!=token:
             raise ValueError('文件已变化，请重新打开导出窗口')
         blocked=[*self._grants.values(), *self._settings.get('recent_libraries', [])]
+        if background:
+            def transfer(cancel,progress,publish):
+                path = delivery.write(lib,snapshot,target,archive,blocked,cancel,progress,publish)
+                return {'path':path}
+            return {'task_id':self._jobs.submit_transfer('正在准备返图',transfer)}
         return delivery.write(lib,snapshot,target,archive,blocked)
 
     @api
