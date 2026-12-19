@@ -1,20 +1,20 @@
-# LUMIX 洗衣机管理器 · Windows 0.22.0
+# LUMIX 洗衣机管理器 · Windows 0.23.0
 
 面向摄影师的本地照片管理工具。支持从存储卡和本地目录选片，按活动与人物整理照片，关联 JPEG 和 RAW，并与本机 Photoshop 配合使用。
 
-[下载 Windows 便携包](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/download/v0.22.0/LUMIX-Photo-Manager-Windows-0.22.0.zip)　·　[本版附件与校验](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/tag/v0.22.0)　·　[Windows 版本历史](https://github.com/Edison-0315/lumix-laundry-photo-manager/blob/main/docs/Windows-版本历史.md)
+[下载 Windows 便携包](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/download/v0.23.0/LUMIX-Photo-Manager-Windows-0.23.0.zip)　·　[本版附件与校验](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/tag/v0.23.0)　·　[Windows 版本历史](https://github.com/Edison-0315/lumix-laundry-photo-manager/blob/main/docs/Windows-版本历史.md)
 
 这是历史版本，供回顾或对照使用。请使用单独的照片库副本试用旧版，避免用旧版直接打开新版照片库。
 
 ## 本版更新
 
-- 手动执行快速或深度检查。按内容查找移走的文件，确认后复制回原位，外部文件保留。
-- 提供管理数据备份、完整备份和恢复到新目录。管理数据备份还需要原有照片文件。
-- 显示共享预览缓存的空间占用，确认后只清理可重新生成的内容。
+- 上次照片库无法打开时显示具体原因，支持重试或切库。选片时标出库内缺失，便于进入维护找回。
+- 单张修图仅自动收取唯一匹配文件。返图按照片组分配编号，减少同名文件混淆。
+- 新恢复库重新核对回收站文件归属。旧库缺失凭证或孤立记录只报告，不擅自认领或删除。
 
 ## 快速开始
 
-1. 在 Windows 11 上下载 `LUMIX-Photo-Manager-Windows-0.22.0.zip`。完整解压到新目录，保留同目录下的 `_internal` 文件夹。
+1. 在 Windows 11 上下载 `LUMIX-Photo-Manager-Windows-0.23.0.zip`。完整解压到新目录，保留同目录下的 `_internal` 文件夹。
 2. 退出旧版，双击 `洗衣机管理器.exe`。界面依赖 Microsoft Edge WebView2 Runtime。
 3. 打开或新建本地照片库。先选择来源浏览照片，勾选后导入。导入会复制文件，存储卡上的原件保持原样。
 

@@ -215,7 +215,7 @@ def test_bridge_watcher_collects_new_export_and_opens_managed_locations(
     photo = bridge._lib.catalog.photos()[0]
     try:
         assert bridge.start_edit_task(photo["id"], {})["ok"]
-        export = output / "finished.jpg"
+        export = output / "a.jpg"
         Image.new("RGB", (20, 20), "blue").save(export)
         future = time.time() + 2
         os.utime(export, (future, future))

@@ -13,7 +13,11 @@ class Library:
     def __init__(self, root):
         self._root_lock = LibraryLock(Path(root).resolve())
         self._closed = False
-        self.catalog = Catalog(root)
+        try:
+            self.catalog = Catalog(root)
+        except Exception:
+            self._root_lock.close()
+            raise
         self.root = self.catalog.root
         self.journal = FileJournal(self.catalog)
         self.lock = threading.RLock()

@@ -62,6 +62,13 @@ export async function libraryDialog(refresh){
     })();
     const showHome=()=>{
       m.content.replaceChildren(el('p','','每个照片库独立保存照片、人物和活动。可以按年份或项目分库。'));
+      if(state.settings.library_error&&!state.settings.library_available){
+        const notice=el('div','notice','上次的照片库未能打开 · '+state.settings.library_error);
+        notice.setAttribute('role','alert');
+        notice.append(el('div','path',state.settings.library),
+          button('重试打开',run(()=>changeLibrary(async()=>activate(await api('open_library',state.settings.library)))),'outline'));
+        m.content.append(notice);
+      }
       const actions=el('div','manager-actions');actions.append(button('新建照片库',showCreate,'primary'),button('打开已有照片库',run(()=>changeLibrary(async()=>activate(await api('choose_library')))),'outline'));m.content.append(actions,el('h3','','最近照片库'));
       if(state.settings.library_available&&window.pywebview?.api?.library_maintenance){
         actions.append(button('照片库维护',()=>maintenancePanel(m,run,showHome,refresh),'outline'));

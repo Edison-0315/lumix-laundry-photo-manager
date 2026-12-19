@@ -82,6 +82,8 @@ export function createSourcePicks({render, inspect}){
     }
     if(ticket!==generation)return;
     state.importMarks=marks;
+    const missing=[...marks.values()].filter(value=>value==='missing').length;
+    if(missing)toast(`${missing} 张库内缺失，请在「管理照片库 → 照片库维护」中查找缺失文件`);
     if(state.view==='sd'){
       if(state.hideImported){const top=$('#gallery').scrollTop;renderGallery();restoreGalleryScroll(top);inspect()}
       else updateImportBadges(Object.fromEntries(marks));
@@ -94,7 +96,7 @@ export function createSourcePicks({render, inspect}){
   function refreshed(){
     if(!state.scanId||!window.pywebview?.api?.source_import_status)return;
     const library=state.settings.library_available?state.settings.library:null;
-    const key=JSON.stringify([state.scanId,state.photos.map(p=>[p.id,p.signature,p.assets?.length])]);
+    const key=JSON.stringify([state.scanId,state.settings.recovery_revision,state.photos.map(p=>[p.id,p.signature,p.assets?.length])]);
     if(key===catalogKey&&library===lastLibrary)return;
     catalogKey=key;lastLibrary=library;
     const ticket=++generation;

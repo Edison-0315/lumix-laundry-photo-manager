@@ -8,6 +8,7 @@
 #selection-count.pick-count:enabled::after{content:"›";font-size:18px;line-height:1}
 #selection-count.pick-count:enabled:hover{background:#e9bb7026}
 .import-state{position:absolute;z-index:1;bottom:5px;right:5px;box-sizing:border-box;max-width:calc(100% - 10px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 7px;border:1px solid #ffffff28;border-radius:12px;color:#ffdb9b;background:#241f18de;font-size:11px;pointer-events:none}
+.import-state.missing{background:#442817ee;color:#ffe1b1;pointer-events:auto;cursor:help}
 .import-state.complete{background:#102e28dc;color:#b6f4d2}
 #modal:has(.pick-list){width:min(550px,94vw)}
 #modal .lookup-scope{display:flex;align-items:center;justify-content:space-between;gap:20px;color:var(--muted);margin-bottom:10px}

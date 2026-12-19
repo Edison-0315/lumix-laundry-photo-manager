@@ -11,6 +11,7 @@ from .review_bridge import ReviewBridge
 from .pick_bridge import PickBridge
 from . import source_reviews
 from .domain import uid
+from . import __version__
 from .services import source, photo_reads, edit_tasks, compare_reads, queue_controls, eye_focus, burst_assist, face_review
 from .library import Library
 from .previews import PreviewCache
@@ -38,6 +39,7 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge, PickBridge):
         self._window = None
         self._grants = {}
         self._missing_plan = None
+        self._recovery_revision = 0
         self._scans = {}
         self._review_scans = {}
         self._review_condition = threading.Condition()
@@ -52,11 +54,41 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge, PickBridge):
         self._lib = None
         self._model_root = model_root or Path(__file__).resolve().parents[1] / "models"
         self._eye_detector = None
+        self._library_error = None
         if self._settings.get("library"):
-            # Stored library comes only from a prior native folder selection.
-            if Path(self._settings["library"]).is_dir():
-                self._lib = Library(self._settings["library"])
+            try:
+                root = Path(self._settings["library"])
+                self._validate_existing(root)
+                self._lib = Library(root)
                 self._start_edit_task_polling()
+            except Exception as exc:
+                if self._lib:
+                    self._lib.close()
+                    self._lib = None
+                self._library_error = str(exc)
+
+    @staticmethod
+    def _has_catalog(path):
+        try:
+            return (Path(path)/'.片集'/'catalog.sqlite3').is_file()
+        except OSError:
+            return False
+
+    @staticmethod
+    def _validate_existing(root):
+        import sqlite3
+        from contextlib import closing
+        path = root/'.片集'/'catalog.sqlite3'
+        if not path.is_file():
+            raise ValueError('未找到照片库数据库，请检查磁盘和原目录')
+        if not os.access(path,os.W_OK):
+            raise ValueError('照片库数据库只读，请检查写入权限')
+        with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True)) as db:
+            tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if not {'photos','assets','activities','people','operations'} <= tables:
+                raise ValueError('照片库结构不完整，未自动初始化')
+            if 'identity_schema' in tables and db.execute('SELECT version FROM identity_schema').fetchone() != (1,):
+                raise ValueError('人物数据库版本不兼容，请使用匹配的应用版本')
 
     def _persist(self):
         with self._settings_lock:
@@ -216,6 +248,8 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge, PickBridge):
         self._check_switch()
         self._check_library_root(root)
         if not self._lib or self._lib.root != root:
+            if (root/'.片集').exists() or str(root) == self._settings.get('library'):
+                self._validate_existing(root)
             new_library = Library(root)
             self._stop_edit_task_polling()
             if self._lib:
@@ -235,6 +269,7 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge, PickBridge):
             self._settings["library"] = str(root)
             self._settings["recent_libraries"] = recent
             self._persist()
+        self._library_error = None
         self._start_edit_task_polling()
         return {"path": str(root), "recovery": self._lib.recovery}
 
@@ -278,7 +313,7 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge, PickBridge):
             {
                 "path": p,
                 "name": Path(p).name,
-                "available": (Path(p) / ".片集" / "catalog.sqlite3").is_file(),
+                "available": self._has_catalog(p),
                 "current": bool(self._lib and self._lib.root == Path(p).resolve()),
             }
             for p in paths
@@ -344,7 +379,8 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge, PickBridge):
     def get_settings(self):
         with self._settings_lock:
             public = {k: v for k, v in self._settings.items() if k != "pick_sessions"}
-            return {**public, "library_available": bool(self._lib)}
+            return {**public, "app_version": __version__, "library_available": bool(self._lib), "library_error": self._library_error,
+                    "recovery_revision": self._recovery_revision}
 
     @api
     def choose_photoshop(self):
@@ -410,7 +446,9 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge, PickBridge):
             pending, self._missing_plan = self._missing_plan, None
             if not pending or pending[:2] != (lib, token):
                 raise ValueError('请重新查找缺失文件')
-            return maintenance.recover(lib, pending[2])
+            recovered = maintenance.recover(lib, pending[2])
+            self._recovery_revision += 1
+            return recovered
         if action not in ('locate','restore','full','metadata'):
             raise ValueError('未知维护操作')
         folder = self._pick('export_folder')
@@ -910,6 +948,7 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge, PickBridge):
                             ],
                             [],
                         )
+                        self._recovery_revision += 1
                         recovered.append(a["id"])
             remaining = [a for a in photo["assets"] if not Path(a["path"]).is_file()]
             return {

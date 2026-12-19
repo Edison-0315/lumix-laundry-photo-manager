@@ -9,7 +9,8 @@ import sqlite3
 import tempfile
 
 from ..cleanup import checked_path
-from ..fileops import digest
+from ..fileops import digest, identity
+from ..domain import uid
 
 TABLES = ('assets', 'detached_exports', 'detached_export_trash')
 
@@ -47,6 +48,9 @@ def check(lib, deep):
                 reason = str(exc)
             issues.append(f'{reason} · {value}')
         if deep:
+            from .purge_metadata import audit
+            issues.extend(audit(db))
+            issues.extend(_receipt_issues(lib, db, rows))
             issues.extend(r[0] for r in db.execute('PRAGMA quick_check') if r[0] != 'ok')
     return dict(count=len(rows), issues=issues)
 
@@ -191,6 +195,39 @@ def _rebase(db, old, target):
         db.execute(f'DELETE FROM {table}')
 
 
+def _trash_keys(db):
+    keys = {}
+    for table in ('assets','detached_exports'):
+        for asset, photo in db.execute(f'''SELECT a.id,a.photo_id FROM {table} a
+                  JOIN trashed_photos t ON t.photo_id=a.photo_id'''):
+            keys[table,asset] = ('trash','photo_id',photo,photo)
+    for (asset,) in db.execute('SELECT id FROM detached_export_trash'):
+        keys['detached_export_trash',asset] = ('trash_export','trash_id','export:'+asset,'export-'+asset)
+    return keys
+
+
+def _receipt_issues(lib, db, rows):
+    keys = _trash_keys(db)
+    receipts = {}
+    for kind, payload in db.execute("""SELECT kind,payload FROM operations
+            WHERE kind IN ('trash','trash_export','snapshot_trash','snapshot_trash_export')
+            AND phase='committed' AND error IS NULL ORDER BY rowid DESC"""):
+        entry = json.loads(payload)
+        field = 'trash_id' if kind.endswith('export') else 'photo_id'
+        receipts.setdefault((field,entry.get(field)), {
+            str(Path(c['dst'])).casefold() for c in entry['changes'] if c['move']
+        })
+    for table, asset, path, _ in rows:
+        key = keys.get((table,asset))
+        if not key:
+            continue
+        kind, field, ident, folder = key
+        if not Path(path).is_relative_to(lib.catalog.meta/'回收站'/folder):
+            continue
+        if str(Path(path)).casefold() not in receipts.get((field,ident),set()):
+            yield f'缺少回收站归属凭证，保留文件 · {path}'
+
+
 def restore(lib, folder, parent, blocked=()):
     folder = Path(folder).resolve(strict=True)
     parent = _parent(lib, parent, [*blocked,folder])
@@ -220,13 +257,27 @@ def restore(lib, folder, parent, blocked=()):
             if len(rows) != len(manifest['hashes']):
                 raise ValueError('备份文件清单不完整')
             _rebase(db, old, target)
-            for index, (_,_,value,_) in enumerate(rows):
+            keys = _trash_keys(db)
+            receipts = {}
+            for index, (table,asset,value,stored) in enumerate(rows):
                 sha = manifest['hashes'][index]
                 source = (checked_path(folder,folder/'files'/str(index)) if manifest['full']
                           else existing.get(sha))
                 if not source or not source.is_file():
                     raise ValueError(f'缺少匹配的照片或工程 · {value}')
-                _copy(source, _managed(stage,stage/Path(value).relative_to(old)), sha)
+                relative = Path(value).relative_to(old)
+                copied = _managed(stage,stage/relative)
+                _copy(source, copied, sha)
+                key = keys.get((table,asset))
+                if key and relative.is_relative_to(Path('.片集')/'回收站'/key[3]) and sha == stored:
+                    # Only this verified copy has a new ownership proof. Its identity
+                    # survives publishing by rename on the same volume.
+                    receipts.setdefault(key,[]).append(dict(dst=str(target/relative), move=True,
+                                                           identity=identity(copied), sha256=sha))
+            for (kind,field,ident,_), changes in receipts.items():
+                payload = json.dumps({field:ident, 'changes':changes})
+                db.execute("INSERT INTO operations VALUES(?,?,'committed',?,NULL)",
+                           (uid(),'snapshot_'+kind,payload))
             db.commit()
             _validate(db)
         stage.rename(target)

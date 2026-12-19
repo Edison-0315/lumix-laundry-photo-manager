@@ -10,7 +10,7 @@ def pending(catalog, photo_id):
 
 
 def _receipt(catalog, kind, key, ident):
-    for row in catalog.rows("SELECT payload FROM operations WHERE kind=? AND phase='committed' AND error IS NULL ORDER BY rowid DESC", (kind,)):
+    for row in catalog.rows("SELECT payload FROM operations WHERE kind IN (?,?) AND phase='committed' AND error IS NULL ORDER BY rowid DESC", (kind,'snapshot_'+kind)):
         data = json.loads(row['payload'])
         if data.get(key) == ident:
             return {str(Path(c['dst']).resolve()).casefold(): c for c in data['changes'] if c['move']}
@@ -88,6 +88,8 @@ def purge(library, photo_ids, cancel=lambda: False, progress=lambda n, t, m: Non
                 files = _prepare_files(library, ident, assets, trash_root, trash_receipt(catalog, ident))
                 _erase_files(library.root, trash_root, files)
                 with catalog.connect() as db:
+                    from .services.purge_metadata import remove_photo_metadata
+                    remove_photo_metadata(db, ident)
                     for table in ('assets', 'detached_exports', 'import_members', 'trashed_photos', 'purges'):
                         db.execute(f'DELETE FROM {table} WHERE photo_id=?', (ident,))
                     db.execute('DELETE FROM photos WHERE id=?', (ident,))
@@ -125,6 +127,7 @@ def purge_detached(library, ids, cancel=lambda: False, progress=lambda n, t, m: 
                 _erase_files(library.root, trash_root, files)
                 with catalog.connect() as db:
                     db.execute('DELETE FROM detached_export_trash WHERE id=?', (asset_id,))
+                    db.execute('DELETE FROM export_versions WHERE id=? AND NOT EXISTS (SELECT 1 FROM photos WHERE id=export_versions.photo_id)', (asset_id,))
                     db.execute('DELETE FROM purges WHERE photo_id=?', (ident,))
                 result['deleted'].append(ident)
                 _cleanup(library, trash_root, rows, files)

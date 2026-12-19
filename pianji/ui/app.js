@@ -139,5 +139,6 @@ ready()
     $("#thumb-size").value = state.thumbSize;
     await refresh();
     await editTasks.initialise();
+    if(state.settings.library_error&&!state.settings.library_available)$("#choose-library").click();
   })
   .catch(error);

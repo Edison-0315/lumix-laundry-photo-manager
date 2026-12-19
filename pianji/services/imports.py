@@ -191,7 +191,10 @@ def _matching_photo(library, activity_id, assets):
 
 
 def _supplement(library, photo, incoming):
-    originals = library._fresh_assets(photo)
+    try:
+        originals = library._fresh_assets(photo)
+    except FileNotFoundError as exc:
+        raise ValueError(f'库内缺失，请到「管理照片库 → 照片库维护」查找缺失文件 · {exc.filename}') from exc
     kinds = {a["kind"] for a in originals}
     extra = [
         {**a, "id": uid(), "photo_id": photo["id"], "_new": True, "_copy": True}

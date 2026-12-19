@@ -479,7 +479,6 @@ def collect_edit_task(library, stable_sizes):
             names = None
             conflict = None
             ambiguous = False
-            batch = (current.get("queue") or {}).get("total", 0) > 1
             unstable_final = False
             for path, stable in _stable_files(task, stable_sizes):
                 canonical = str(path)
@@ -492,10 +491,18 @@ def collect_edit_task(library, stable_sizes):
                     continue
                 if suffix not in WORK_SUFFIXES | FINAL_SUFFIXES:
                     continue
-                check_owner = batch or (suffix in WORK_SUFFIXES and current.get("queue"))
-                if check_owner and names is None:
+                if names is None:
                     names = _queue_names(library)
-                owners = _matching_owners(names, path) if check_owner else {task["photo_id"]}
+                    single = (current.get("queue") or {}).get("total", 1) == 1
+                    if single:
+                        # The single item alone cannot reveal same-name photos outside the queue.
+                        for row in library.catalog.rows(
+                            "SELECT id,stem FROM photos WHERE id NOT IN (SELECT photo_id FROM trashed_photos)"
+                        ):
+                            names.setdefault(row["stem"].casefold(), set()).add(row["id"])
+                owners = _matching_owners(names, path)
+                if single and task["photo_id"] not in owners:
+                    owners = set()  # Unknown or renamed single output needs confirmation.
                 if owners and task["photo_id"] not in owners:
                     conflict = f"{path.name} 对应队列中的其他照片，已留在导出目录。请导出当前照片。"
                     continue

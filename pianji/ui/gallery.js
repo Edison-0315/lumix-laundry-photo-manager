@@ -26,10 +26,12 @@ export function onCulling(hooks){culling=hooks}
 let picksChanged=()=>{};
 export function onPicksChanged(fn){picksChanged=fn}
 function importBadge(card,mark){
-  if(!mark||card.querySelector('.import-state'))return;
-  const label=mark==='complete'?'已导入':mark==='jpeg'?'仅 JPEG 已导入':'仅 RAW 已导入';
+  const old=card.querySelector('.import-state');
+  if(!mark||old?.classList.contains(mark))return;
+  old?.remove();
+  const label=mark==='missing'?'库内缺失':mark==='complete'?'已导入':mark==='jpeg'?'仅 JPEG 已导入':'仅 RAW 已导入';
   const tag=el('span','import-state '+mark,label);
-  tag.title=label;
+  tag.title=mark==='missing'?'管理照片库 → 照片库维护 → 查找缺失文件':label;
   card.querySelector('.picture').append(tag);
 }
 export function updateImportBadges(marks){

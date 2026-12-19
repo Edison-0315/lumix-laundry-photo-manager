@@ -1,19 +1,30 @@
 """Read-only content checks against the active catalog's original import hashes."""
 from .. import source_reviews
+from ..cleanup import checked_path
 
 
 def import_index(library, activity_id=None):
     with library.lock:
         library._ready()
-        sql = """SELECT DISTINCT m.kind,m.sha256 FROM import_members m
+        sql = """SELECT DISTINCT m.kind,m.sha256,a.path FROM import_members m
                  JOIN photos p ON p.id=m.photo_id
+                 LEFT JOIN assets a ON a.photo_id=m.photo_id AND a.kind=m.kind
                  WHERE NOT EXISTS (SELECT 1 FROM trashed_photos t WHERE t.photo_id=p.id)
                    AND NOT EXISTS (SELECT 1 FROM deleted_activities d WHERE d.activity_id=p.activity_id)"""
         args = ()
         if activity_id:
             sql += " AND p.activity_id=?"
             args = (activity_id,)
-        return {(row["kind"], row["sha256"]) for row in library.catalog.rows(sql, args)}
+        index = {}
+        for row in library.catalog.rows(sql, args):
+            key = (row["kind"], row["sha256"])
+            try:
+                path = checked_path(library.root, row['path']) if row['path'] else None
+                available = bool(path and path.is_file() and path.stat().st_size)
+            except (ValueError, OSError):
+                available = False
+            index[key] = available or index.get(key, False)
+        return index
 
 
 def match(library, groups, activity_id=None, *, errors=None, cancel=lambda: False, index=None,
@@ -29,7 +40,11 @@ def match(library, groups, activity_id=None, *, errors=None, cancel=lambda: Fals
         try:
             _, info = fingerprint(group, cancel)
             originals = info["assets"]
-            hits = [a["kind"] for a in originals if (a["kind"], a["sha256"]) in index]
+            keys = [(a["kind"], a["sha256"]) for a in originals]
+            if any(index.get(key) is False for key in keys):
+                result[group.id] = 'missing'
+                continue
+            hits = [kind for kind, sha in keys if (kind, sha) in index]
             if hits:
                 result[group.id] = "complete" if len(hits) == len(originals) else hits[0]
         except source_reviews.Cancelled:

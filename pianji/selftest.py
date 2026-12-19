@@ -83,6 +83,15 @@ def run(root):
                     finally:
                         restored.close()
                     result['checks'].append('packaged '+kind+' backup restores into independent library')
+                    locations=iter([backup,str(root)])
+                    check_copy=Library(check(bridge.library_maintenance('restore')))
+                    try:
+                        assert check_copy.root.is_relative_to(root) and check_copy.root != library
+                        assert check_copy.purge_trash([p['id']])['deleted']==[p['id']]
+                        assert len(check(bridge.list_photos({'trashed':True})))==1
+                    finally:
+                        check_copy.close()
+                    result['checks'].append('packaged '+kind+' restored trash owns only its verified copies')
             finally:
                 bridge._dialog=original_dialog
             wait(check(bridge.restore_photos([p['id']]))['task_id'])

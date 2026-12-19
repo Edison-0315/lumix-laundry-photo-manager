@@ -142,7 +142,7 @@ def test_single_stable_export_is_collected_and_task_is_removed(tmp_path):
         task = edit_tasks.start_edit_task(
             library, photo["id"], output, {"stage": "pending", "scroll_top": 90}
         )
-        export = output / "finished.jpg"
+        export = output / "portrait.jpg"
         save_new_jpeg(export, "blue")
         original_bytes = export.read_bytes()
         stable_sizes = {}
@@ -280,14 +280,14 @@ def test_a_second_edit_task_adds_a_new_default_export_version(tmp_path):
         stable_sizes = {}
 
         edit_tasks.start_edit_task(library, photo["id"], first_dir, {})
-        first = first_dir / "first.jpg"
+        first = first_dir / "portrait_v1.jpg"
         save_new_jpeg(first, "red")
         edit_tasks.collect_edit_task(library, stable_sizes)
         edit_tasks.collect_edit_task(library, stable_sizes)
         first_id = library.catalog.photo(photo["id"])["primary_export_id"]
 
         edit_tasks.start_edit_task(library, photo["id"], second_dir, {})
-        second = second_dir / "second.jpg"
+        second = second_dir / "portrait_v2.jpg"
         save_new_jpeg(second, "green")
         stable_sizes = {}
         edit_tasks.collect_edit_task(library, stable_sizes)
@@ -356,7 +356,7 @@ def test_resaved_work_is_collected_as_new_version_without_poll_duplicates(tmp_pa
         photo = library.catalog.photos()[0]
         output = tmp_path / 'output'; output.mkdir()
         edit_tasks.start_edit_task(library, photo['id'], output, {})
-        work = output / 'project.psd'; work.write_bytes(b'first-project')
+        work = output / 'portrait.psd'; work.write_bytes(b'first-project')
         future = time.time() + 2; os.utime(work, (future,future))
         stable = {}
         for _ in range(3): edit_tasks.collect_edit_task(library, stable)
@@ -376,9 +376,9 @@ def test_unstable_work_delays_final_completion(tmp_path):
         photo = library.catalog.photos()[0]
         output = tmp_path / 'output'; output.mkdir()
         edit_tasks.start_edit_task(library, photo['id'], output, {})
-        save_new_jpeg(output / 'final.jpg', 'red')
+        save_new_jpeg(output / 'portrait.jpg', 'red')
         stable = {}; edit_tasks.collect_edit_task(library, stable)
-        work = output / 'project.psd'; work.write_bytes(b'project')
+        work = output / 'portrait.psd'; work.write_bytes(b'project')
         future = time.time()+2; os.utime(work,(future,future))
         assert edit_tasks.collect_edit_task(library, stable)['state'] != 'completed'
         assert edit_tasks.collect_edit_task(library, stable)['state'] == 'completed'

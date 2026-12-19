@@ -71,6 +71,13 @@ def plan(lib, ids, originals):
         for p in _photos(lib.catalog,list(dict.fromkeys(ids))):
             stem=p['stem']
             safe_name(stem)
+            # Reserve the same base across both directories, even if one asset is absent.
+            base=stem
+            index=1
+            while base.casefold() in used:
+                index+=1
+                base=f'{stem} ({index})'
+            used.add(base.casefold())
             final=p['primary_export_id'] or p['latest_export_id']
             kinds=['export','jpeg'] if originals else ['export']
             for kind in kinds:
@@ -83,12 +90,7 @@ def plan(lib, ids, originals):
                     missing.append(stem+' · 缺少'+group)
                     continue
                 stat=path.stat()
-                for index in range(1,100001):
-                    suffix='' if index==1 else f' ({index})'
-                    target=f'{group}/{stem}{suffix}{path.suffix.lower()}'
-                    if target.casefold() not in used:
-                        used.add(target.casefold())
-                        break
+                target=f'{group}/{base}{path.suffix.lower()}'
                 files.append((path,target,stat.st_size,stat.st_mtime_ns))
     token=hashlib.sha256(repr((files,missing)).encode()).hexdigest()
     return dict(files=files,missing=missing,token=token)
