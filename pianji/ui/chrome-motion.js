@@ -1,8 +1,8 @@
-import {$,selected} from './store.js';
+import {$,selected,state} from './store.js';
 import {attachGlass} from './glass.js';
 import {spring,reducedMotion} from './motion.js';
 import {setupSidebar,syncSidebar} from './sidebar-motion.js';
-let indicator,slide,seen=false,input='pointer',lastWidth=0;
+let indicator,slide,seen=false,input='pointer',lastWidth=0,lastView,viewAnimation;
 export const spatialMotion=()=>input==='pointer'&&!reducedMotion();
 export function setupChrome(){
   setupSidebar();
@@ -22,7 +22,9 @@ export function setupChrome(){
 }
 export function syncChrome(resize=false){
   if(!indicator)return;
-  syncSidebar(resize);
+  syncViewTransition();
+  // A stage rail appearing/resizing must not snap an unrelated sidebar spring.
+  syncSidebar();
   $('footer').classList.toggle('has-selection',selected().size>0);
   const rail=$('#stage-tabs'),active=rail.querySelector('button.active');
   if(rail.hidden||!active||!active.offsetWidth){seen=false;return}
@@ -31,4 +33,17 @@ export function syncChrome(resize=false){
   const target={x:active.offsetLeft};
   if(!seen||resize||reducedMotion()||input==='keyboard')slide.jump(target);else slide.to(target);
   seen=true;
+}
+function syncViewTransition(){
+  if(lastView===state.view)return;
+  const first=lastView===undefined;lastView=state.view;
+  const gallery=$('#gallery'),running=viewAnimation?.playState==='running';
+  const presentation=running?getComputedStyle(gallery):null;
+  const opacity=running?presentation.opacity:.78,transform=running?presentation.transform:'translateY(4px)';
+  viewAnimation?.cancel();
+  if(first||reducedMotion()||input==='keyboard')return;
+  const tokens=getComputedStyle(document.documentElement);
+  viewAnimation=gallery.animate([{opacity,transform},{opacity:1,transform:'translateY(0)'}],{
+    duration:parseFloat(tokens.getPropertyValue('--motion-layer'))||200,easing:tokens.getPropertyValue('--ease-fluid').trim(),
+  });
 }

@@ -3,14 +3,17 @@ import {attachGlass} from './glass.js';
 import {spring,reducedMotion} from './motion.js';
 let groups=[],sceneURL='',front=0;
 export function setupSidebar(){
-  attachGlass($('.sidebar'),{radius:28,strength:20,blur:16});
-  attachGlass($('.thumbnail-control'),{radius:22,strength:12,blur:12});
+  attachGlass($('.sidebar'),{radius:22,strength:12,blur:20});
+  attachGlass($('.thumbnail-control'),{radius:22,strength:10,blur:8});
   for(const selector of ['.sidebar nav','#activities-section','#people-body','#source-section']){
     const host=$(selector),lens=document.createElement('div');lens.className='sidebar-selection';lens.setAttribute('aria-hidden','true');host.prepend(lens);
-    attachGlass(lens,{radius:13,strength:8,blur:6});
-    const motion=spring({x:0,y:0},value=>lens.style.transform=`translate(${value.x}px,${value.y}px)`);
-    groups.push({host,lens,motion,seen:false});
-    new ResizeObserver(()=>syncSidebar(true)).observe(host);
+    const motion=spring({x:0,y:0},value=>lens.style.transform=`translate3d(${value.x}px,${value.y}px,0)`);
+    const group={host,lens,motion,seen:false,width:0,height:0};groups.push(group);
+    new ResizeObserver(()=>{
+      const width=host.clientWidth,height=host.clientHeight;
+      if(width===group.width&&height===group.height)return;
+      group.width=width;group.height=height;syncGroup(group,true);
+    }).observe(host);
   }
 }
 export function syncThumbnailControl(value=state.thumbSize){
@@ -18,15 +21,19 @@ export function syncThumbnailControl(value=state.thumbSize){
 }
 export function syncSidebar(resize=false){
   syncThumbnailControl();
-  for(const group of groups){
+  for(const group of groups)syncGroup(group,resize);
+}
+function syncGroup(group,resize=false){
     const {host,lens,motion}=group,active=host.querySelector('.nav.active,.side-item.active');
-    if(!active||!host.getClientRects().length||host.hidden){lens.hidden=true;motion.stop();group.seen=false;continue}
-    const h=host.getBoundingClientRect(),r=active.getBoundingClientRect();
-    lens.hidden=false;lens.style.width=r.width+'px';lens.style.height=r.height+'px';
-    const target={x:r.left-h.left-host.clientLeft+host.scrollLeft,y:r.top-h.top-host.clientTop+host.scrollTop};
+    if(!active||!host.getClientRects().length||host.hidden){lens.hidden=true;motion.stop();group.seen=false;return}
+    // Use layout geometry: the button's brief press scale is foreground feedback.
+    // Sampling its transformed bounds would leave the selection film undersized.
+    lens.hidden=false;lens.style.width=active.offsetWidth+'px';lens.style.height=active.offsetHeight+'px';
+    let node=active,x=0,y=0;
+    while(node&&node!==host){x+=node.offsetLeft;y+=node.offsetTop;node=node.offsetParent}
+    const target={x,y};
     if(!group.seen||resize||reducedMotion()||document.body.dataset.inputMode==='keyboard')motion.jump(target);else motion.to(target);
     group.seen=true;
-  }
 }
 export function setSidebarScene(url){
   if(url===sceneURL)return;sceneURL=url;
