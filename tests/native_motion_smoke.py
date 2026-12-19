@@ -27,7 +27,7 @@ for i in range(photo_count):
 bridge = Bridge(root / 'Pianji')
 bridge._switch_library(root / 'library')
 bridge._lib.import_groups(scan_source(source), 'motion-smoke')
-window = webview.create_window('Motion smoke 0.14.5', str(Path('pianji/ui/index.html').resolve()), js_api=bridge, width=1440, height=960)
+window = webview.create_window('Motion smoke 0.14.6', str(Path('pianji/ui/index.html').resolve()), js_api=bridge, width=1440, height=960)
 bridge._window = window
 cleanup = bind_window_motion(window, bridge._close, bridge._confirm_review_close)
 result = {'photoCount': photo_count}
@@ -61,7 +61,7 @@ def run():
         if not result['reducedMotion']:
             assert len({round(f['y'], 1) for f in result['navigationFrames']}) >= 5
         wait(f"document.querySelectorAll('.photo').length==={photo_count} && !document.querySelector('#gallery').hasAttribute('aria-busy')")
-        time.sleep(.2)
+        wait("['.toolbar','#culling-actions'].every(s=>document.querySelector(s+' > .lens-backdrop')?.style.backdropFilter.includes('url('))")
         result['toolGlass'] = window.evaluate_js("['.toolbar','#culling-actions'].map(s=>{const n=document.querySelector(s+' > .lens-backdrop');return Boolean(n&&getComputedStyle(n).backdropFilter.includes('url('))})")
         assert all(result['toolGlass'])
         window.evaluate_js("""
@@ -73,6 +73,19 @@ def run():
         assert all(f['checked'] for f in result['selectionFrames'])
         if not result['reducedMotion']:
             assert len({f['transform'] for f in result['selectionFrames']}) >= 3
+        result['repeatedNavigation'] = []
+        for selector in ['[data-view=sd]','[data-view=library]','#all-photos','[data-view=library]'] * 2:
+            window.evaluate_js("""(()=>{
+                window.routeFrames=[];window.routeDone=false;const started=performance.now();
+                function tick(t){const nav=document.querySelector('.sidebar nav'),lens=nav.querySelector('.sidebar-selection');routeFrames.push({t:t-started,y:lens.getBoundingClientRect().y,width:nav.clientWidth});if(t-started<800)requestAnimationFrame(tick);else routeDone=true}requestAnimationFrame(tick);
+            })()""")
+            window.evaluate_js("(()=>{const node=document.querySelector("+json.dumps(selector)+");node.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));node.click()})()")
+            wait('window.routeDone')
+            frames=window.evaluate_js('routeFrames')
+            if not result['reducedMotion']:
+                assert len({round(f['y'],1) for f in frames}) >= 8, selector
+            result['repeatedNavigation'].append({'selector':selector,'maxGap':max(b['t']-a['t'] for a,b in zip(frames,frames[1:])), 'frames':frames})
+        assert len({f['width'] for route in result['repeatedNavigation'] for f in route['frames']}) == 1
         result['pass'] = bool(result['sharedTopNavigation'])
         assert result['pass']
     except BaseException:
@@ -86,5 +99,5 @@ try:
     webview.start(run, gui='edgechromium', storage_path=str(root / 'webview'), private_mode=True)
 finally:
     cleanup()
-print(json.dumps({k: v for k, v in result.items() if not k.endswith('Frames')}, ensure_ascii=False))
+print(json.dumps({k: v for k, v in result.items() if not k.endswith('Frames') and k != 'repeatedNavigation'}, ensure_ascii=False))
 sys.exit(0 if result.get('pass') and not result.get('error') else 1)

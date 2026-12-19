@@ -22,7 +22,7 @@ def held(*args,**kwargs):
     if not release.wait(30):raise TimeoutError('smoke rating release')
     return original(*args,**kwargs)
 culling.rate=held
-window=webview.create_window('Native review smoke v0.14.5',str(Path('pianji/ui/index.html').resolve()),js_api=bridge,width=1440,height=960)
+window=webview.create_window('Native review smoke v0.14.6',str(Path('pianji/ui/index.html').resolve()),js_api=bridge,width=1440,height=960)
 bridge._window=window;cleanup_calls=[]
 def cleanup():cleanup_calls.append(1);bridge._close()
 cleanup_once=bind_window_motion(window,cleanup,bridge._confirm_review_close)
@@ -65,7 +65,7 @@ def run():
         window.evaluate_js("document.querySelector('#select-all').click();const b=document.querySelector('#batch-rating');b.value='5';b.dispatchEvent(new Event('change',{bubbles:true}))")
         wait(lambda:len(entered)==2)
         assert window.evaluate_js('window.__pianjiUnsavedRatings()')==4
-        main=wait(lambda:next((w for w in windows() if w[1]=='Native review smoke v0.14.5' and w[2]),None))
+        main=wait(lambda:next((w for w in windows() if w[1]=='Native review smoke v0.14.6' and w[2]),None))
         result['visible_window']=main[1];result['native_inflight']=len(entered);result['controller_unsaved']=4
         user.PostMessageW(main[0],0x10,0,0)
         dialog=wait(lambda:next((w for w in windows() if w[1]=='评分尚未保存'),None))

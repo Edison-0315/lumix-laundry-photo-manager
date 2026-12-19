@@ -62,7 +62,7 @@ function syncGroup(group,resize=false){
     let node=active,x=0,y=0;
     while(node&&node!==host){x+=node.offsetLeft;y+=node.offsetTop;node=node.offsetParent}
     const target={x,y};
-    if(!group.seen||resize||reducedMotion()||document.body.dataset.inputMode==='keyboard')motion.jump(target);else motion.to(target);
+    if(!group.seen||resize&&!host.matches('.sidebar nav')||reducedMotion()||document.body.dataset.inputMode==='keyboard')motion.jump(target);else motion.to(target);
     group.seen=true;
 }
 export function setSidebarScene(url){

@@ -7,7 +7,7 @@
 .sidebar>.lens-backdrop{background:linear-gradient(160deg,#ffffff08,transparent 48%),#24262b66;box-shadow:inset 0 1px 0 #ffffff0d}
 .sidebar>.lens-backdrop::after{border:0;background:none}
 .sidebar-content{display:flex;flex-direction:column;min-height:0;height:100%;padding:17px 11px 12px;gap:12px}
-.sidebar-navigation{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:2px 2px 4px;scrollbar-width:thin;scrollbar-color:#b9c1d22b transparent}
+.sidebar-navigation{scrollbar-gutter:stable;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:2px 2px 4px;scrollbar-width:thin;scrollbar-color:#b9c1d22b transparent}
 .sidebar nav,.sidebar section,#people-body{position:relative}
 .sidebar nav{padding:0;margin:0}.sidebar section{border-top:1px solid #ffffff0c;margin-top:17px;padding-top:14px}
 .sidebar button{color:inherit;min-height:39px;box-shadow:none;border-radius:12px}
