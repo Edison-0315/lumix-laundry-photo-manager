@@ -43,6 +43,7 @@ export function createSidebar({ refresh, render, start }) {
       remember();
     resetLibrarySelection();
     state.identityId=null;
+    state.libraryScope='activity';
     state.activity = id;
     state.person = "all";
     state.stage = "all";
@@ -62,6 +63,7 @@ export function createSidebar({ refresh, render, start }) {
       remember(returnFolder);
     resetLibrarySelection();
     state.identityId=null;
+    state.libraryScope='activity';
     state.person = id;
     state.stage = "all";
     state.browse = layout;
@@ -220,7 +222,7 @@ export function createSidebar({ refresh, render, start }) {
     const isSD = state.view === "sd";
     $("#activities").replaceChildren(
       ...state.activities.map((a) => {
-        const b = sideButton(a.name, !state.identityId && a.id === state.activity, () =>
+        const b = sideButton(a.name, state.libraryScope !== 'all' && !state.identityId && a.id === state.activity, () =>
           openActivity(a.id),
         );
         b.firstElementChild.replaceWith(icon("calendar"));
@@ -228,7 +230,7 @@ export function createSidebar({ refresh, render, start }) {
         return b;
       }),
     );
-    $("#people-all").classList.toggle("active", !state.identityId && state.person === "all");
+    $("#people-all").classList.toggle("active", state.libraryScope !== 'all' && !state.identityId && state.person === "all");
     $("#people-body").hidden = state.peopleCollapsed;
     $("#people-body").inert = state.peopleCollapsed;
     $("#people-collapse").setAttribute(
@@ -239,7 +241,7 @@ export function createSidebar({ refresh, render, start }) {
       ...state.people.map((p) => {
         const b = sideButton(
           p.name,
-          !state.identityId && state.person === p.id,
+          state.libraryScope !== 'all' && !state.identityId && state.person === p.id,
           () => openPerson(p.id),
           state.photos.filter(
             (row) =>

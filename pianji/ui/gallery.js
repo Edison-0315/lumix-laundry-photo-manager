@@ -109,7 +109,7 @@ export function renderGallery(){
     const pick=button('',e=>{e.stopPropagation();selectPhoto(p.id,{ctrlKey:true})},'pick');pick.setAttribute('aria-label','选择 '+p.stem);
     const kinds=new Set(assets(p).map(a=>a.kind));const badge=el('span','badge',kinds.has('raw')?(kinds.has('jpeg')?'JPEG + RAW':'RAW'):'JPEG');
     const meta=el('div','meta');meta.append(el('span','',p.captured_at?.slice(0,10)||'日期未知'),el('span',p.missing?'warning':p.edited?'success':'',p.missing?'文件缺失':state.view==='sd'?'':p.primary_export_id?'有成片':p.edited?'已修':'待修'));
-    card.append(picture,badge,pick,el('div','name',p.stem),meta);if(state.view==='library'&&state.identityId){const label=el('div','photo-activity',state.activities.find(a=>a.id===p.activity_id)?.name||'活动');label.title=label.textContent;card.append(label)}grid.append(card);
+    card.append(picture,badge,pick,el('div','name',p.stem),meta);if(state.view==='library'&&(state.identityId||state.libraryScope==='all')){const label=el('div','photo-activity',state.activities.find(a=>a.id===p.activity_id)?.name||'活动');label.title=label.textContent;card.append(label)}grid.append(card);
     const rating=culling.renderRating?.(p);if(rating)card.append(rating);
     if(state.view==='library'&&p.edited){const count=assets(p).filter(a=>a.kind==='export').length;const tags=[count?'已完成成片':'待收取成片',kinds.has('xmp')?'有 XMP':'',kinds.has('work')?'有工程':'',count>1?count+' 个成片版本':''].filter(Boolean);const status=el('div','edit-photo-status',tags.join(' · '));status.title=status.textContent;card.append(status)}
     card.setAttribute('aria-selected','false');cards.set(p.id,card);

@@ -13,4 +13,13 @@ const assert=require('node:assert/strict'),{pathToFileURL}=require('node:url'),p
  s.stackId=null;s.ratingFilter='unrated';assert.deepEqual(q.visible().map(p=>p.id),['c']);
  s.ratingFilter='exact:1';assert.deepEqual(q.visible().map(p=>p.id),['b']);
  console.log('PASS rating filters and scope-limited candidate members');
+ s.view='library';s.libraryScope='all';s.activity=null;s.person='all';s.ratingFilter='all';s.date='all';s.stackId=null;
+ s.photos=[{id:'old',activity_id:'a',captured_at:'2026-01-01',assets:[{kind:'jpeg'},{kind:'raw'}]},
+   {id:'unknown',activity_id:'b',assets:[{kind:'jpeg'}]},
+   {id:'new',activity_id:'b',captured_at:'2026-11-11',identity_ids:['i'],assets:[{kind:'jpeg'}]}];
+ assert.deepEqual(q.visible().map(p=>p.id),['new','old','unknown']);assert.equal(q.libraryFolderMode(),false);
+ assert.deepEqual(s.photos.map(p=>p.id),['old','unknown','new']);
+ s.activity='b';assert.deepEqual(q.visible().map(p=>p.id),['new','unknown']);s.identityId='i';assert.deepEqual(q.visible().map(p=>p.id),['new']);
+ s.identityId=null;s.activity=null;s.format='raw';assert.deepEqual(q.visible().map(p=>p.id),['old']);
+ console.log('PASS aggregate scope sort, identity/activity/format and associated asset boundary');
 })().catch(e=>{console.error(e);process.exitCode=1});

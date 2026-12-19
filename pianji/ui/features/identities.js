@@ -4,6 +4,8 @@ import {modal,field,confirmAction} from '../core/modal.js';
 import {remember,beginNavigation} from '../navigation.js';
 import {preview} from '../previews.js';
 import {icon} from '../icons.js';
+import {commandMenu} from '../context-menu.js';
+import {registerSidebarGroup} from '../sidebar-motion.js';
 
 const supported = () => typeof window.pywebview?.api?.list_identities === 'function';
 const safe = fn => () => Promise.resolve().then(fn).catch(error);
@@ -41,7 +43,7 @@ export function createIdentitiesController({refresh,render}) {
   async function openIdentity(id) {
     if(state.busy)return;
     beginNavigation();remember();resetLibrarySelection();
-    state.identityId=id;state.activity=null;state.person='all';state.stage='all';
+    state.libraryScope='activity';state.identityId=id;state.activity=null;state.person='all';state.stage='all';
     state.browse='photos';state.date='all';state.view='library';
     await refresh();
     requestAnimationFrame(revealActive);
@@ -50,6 +52,31 @@ export function createIdentitiesController({refresh,render}) {
     const m=modal('新建人物身份'),name=field(m.content,'全局人物名称');name.maxLength=200;
     m.content.append(el('p','small muted','身份用于同一照片库内跨活动浏览；活动目录保留原名。'));
     m.submit('创建',async()=>{const row=await api('create_identity',name.value);await openIdentity(row.id)});name.focus();
+  }
+  function renameIdentity(id) {
+    const identity=state.identities.find(i=>i.id===id);if(!identity||state.busy)return;
+    const library=state.settings.library,m=modal('重命名跨活动人物'),name=field(m.content,'人物名称',identity.name);name.maxLength=200;
+    m.content.append(el('p','small muted','只修改跨活动人物名称，活动人物目录保持原名。'));
+    m.submit('保存',async()=>{
+      if(library!==state.settings.library)throw Error('照片库已切换，请重新打开人物菜单');
+      await api('update_identity',id,name.value);await refresh();toast('人物名称已保存');
+    });name.focus();name.select();
+  }
+  function deleteIdentity(id) {
+    const identity=state.identities.find(i=>i.id===id);if(!identity||state.busy)return;
+    const library=state.settings.library;
+    confirmAction('删除跨活动人物',`删除“${identity.name}”的身份及关联元数据。照片文件、成片和活动人物目录都会保留。`,async()=>{
+      if(library!==state.settings.library)throw Error('照片库已切换，请重新打开人物菜单');
+      await api('delete_identity',id);await refresh();toast('跨活动人物已删除，照片已保留');
+    });
+  }
+  function contextMenu(event) {
+    const row=event.target.closest('[data-identity]');if(!row||!row.closest('#identities'))return;
+    event.preventDefault();const id=row.dataset.identity;
+    commandMenu(event.clientX,event.clientY,'跨活动人物',[
+      {name:'重命名',icon:'edit',fn:()=>renameIdentity(id),disabled:state.busy},
+      {name:'删除…',icon:'trash',fn:()=>deleteIdentity(id),disabled:state.busy,danger:true},
+    ],{glass:true});
   }
   async function manage(initialId=state.identityId) {
     const identity=state.identities.find(i=>i.id===initialId)||state.identities[0];
@@ -94,6 +121,12 @@ export function createIdentitiesController({refresh,render}) {
     const head=el('div','section-head'),title=el('span','section-label','跨活动人物'),add=button('＋',create);add.setAttribute('aria-label','新建人物身份');add.id='new-identity';head.append(title,add);
     const list=el('div');list.id='identities';const manageButton=button('管理人物身份',()=>manage().catch(error),'muted small');manageButton.id='manage-identities';
     section.append(head,list,manageButton);$('#people-section').after(section);
+    registerSidebarGroup(section);
+    list.addEventListener('contextmenu',contextMenu);
+    list.addEventListener('keydown',event=>{
+      if(event.key!=='ContextMenu'&&!(event.shiftKey&&event.key==='F10'))return;
+      const bounds=event.target.getBoundingClientRect();contextMenu({target:event.target,clientX:bounds.left,clientY:bounds.bottom,preventDefault:()=>event.preventDefault()});
+    });
     const sizeObserver=new ResizeObserver(()=>requestAnimationFrame(revealActive));
     sizeObserver.observe(section.closest('.sidebar-navigation'));
     window.addEventListener('pagehide',()=>sizeObserver.disconnect(),{once:true});
@@ -104,17 +137,18 @@ export function createIdentitiesController({refresh,render}) {
     mount();const show=supported()&&state.settings.library_available&&state.view==='library';$('#identities-section').hidden=!show;
     const list=$('#identities');list.replaceChildren();
     for(const identity of state.identities){
-      const node=button('',safe(()=>openIdentity(identity.id)),'side-item'+(state.identityId===identity.id?' active':''));node.dataset.identity=identity.id;
+      const active=state.libraryScope!=='all'&&state.identityId===identity.id;
+      const node=button('',safe(()=>openIdentity(identity.id)),'side-item'+(active?' active':''));node.dataset.identity=identity.id;
       const cover=state.photos.find(p=>p.id===identity.cover_photo_id),art=el('span','identity-avatar');art.append(icon('person'));
       node.append(art,el('span','side-label',identity.name),el('span','count',String(identity.count)));node.title=identity.name;
-      node.setAttribute('aria-current',state.identityId===identity.id?'page':'false');list.append(node);
+      node.setAttribute('aria-current',active?'page':'false');list.append(node);
       if(cover){const library=state.settings.library;preview(cover,'thumb').then(result=>{if(node.isConnected&&library===state.settings.library&&result.url){const image=el('img');image.alt='';image.src=result.url;art.replaceChildren(image)}}).catch(()=>{})}
     }
     if(state.identitiesLoading)list.append(el('p','small muted','正在读取人物…'));
     else if(state.identitiesError)list.append(el('p','small warning',state.identitiesError),button('重试',safe(refresh),'outline'));
     else if(!state.identities.length)list.append(el('p','small muted','关联活动人物或为合照添加身份，可在这里跨活动浏览。'));
     $('#new-identity').disabled=state.busy;$('#manage-identities').disabled=state.busy;
-    const scope=$('#identity-scope');scope.hidden=!show||!state.identityId;
+    const scope=$('#identity-scope');scope.hidden=!show||!state.identityId||state.libraryScope==='all';
     if(!scope.hidden){
       const filter=$('#identity-activity-filter');filter.replaceChildren();
       for(const row of [{id:'',name:'全部活动'},...state.activities]){const option=el('option','',row.name);option.value=row.id;filter.append(option)}

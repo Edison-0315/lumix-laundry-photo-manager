@@ -5,8 +5,11 @@ let groups=[],sceneURL='',front=0;
 export function setupSidebar(){
   attachGlass($('.sidebar'),{radius:22,strength:12,blur:20});
   attachGlass($('.thumbnail-control'),{radius:22,strength:10,blur:8});
-  for(const selector of ['.sidebar nav','#activities-section','#people-body','#source-section']){
-    const host=$(selector),lens=document.createElement('div');lens.className='sidebar-selection';lens.setAttribute('aria-hidden','true');host.prepend(lens);
+  for(const selector of ['.sidebar nav','#all-photos-section','#activities-section','#people-body','#source-section'])registerSidebarGroup($(selector));
+}
+export function registerSidebarGroup(host){
+    if(!host||groups.some(group=>group.host===host))return;
+    const lens=document.createElement('div');lens.className='sidebar-selection';lens.setAttribute('aria-hidden','true');host.prepend(lens);
     const motion=spring({x:0,y:0},value=>lens.style.transform=`translate3d(${value.x}px,${value.y}px,0)`);
     const group={host,lens,motion,seen:false,width:0,height:0};groups.push(group);
     new ResizeObserver(()=>{
@@ -14,7 +17,6 @@ export function setupSidebar(){
       if(width===group.width&&height===group.height)return;
       group.width=width;group.height=height;syncGroup(group,true);
     }).observe(host);
-  }
 }
 export function syncThumbnailControl(value=state.thumbSize){
   const input=$('#thumb-size');input.style.setProperty('--thumb-progress',((value-80)/640*100)+'%');$('#thumb-size-label').textContent=value;

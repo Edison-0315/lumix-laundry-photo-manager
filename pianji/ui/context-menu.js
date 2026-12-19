@@ -1,25 +1,28 @@
 import {state,$,selected,visible,current,button,el,error} from './store.js';
 import {syncSelection,openViewer} from './gallery.js';
 import {reducedMotion} from './motion.js';
-let menu=null,origin=null;
+import {attachGlass} from './glass.js';
+import {icon} from './icons.js';
+let menu=null,origin=null,menuGlass=null;
 const close=(focus=false)=>{
-  const outgoing=menu;menu=null;
+  const outgoing=menu,glass=menuGlass;menu=null;menuGlass=null;
   if(outgoing){
-    if(reducedMotion())outgoing.remove();
+    if(reducedMotion()){glass?.destroy();outgoing.remove()}
     else{
       const style=getComputedStyle(outgoing),opacity=style.opacity,transform=style.transform;
       outgoing.inert=true;outgoing.setAttribute('aria-hidden','true');outgoing.removeAttribute('role');
       outgoing.querySelectorAll('[role]').forEach(node=>node.removeAttribute('role'));
       outgoing.style.pointerEvents='none';outgoing.style.animation='none';
       const exit=outgoing.animate([{opacity,transform},{opacity:0,transform:'scale(.97)'}],{duration:100,easing:'ease-in',fill:'forwards'});
-      exit.finished.then(()=>outgoing.remove(),()=>outgoing.remove());
+      const remove=()=>{glass?.destroy();outgoing.remove()};exit.finished.then(remove,remove);
     }
   }
   if(focus)origin?.focus();
 };
-export function commandMenu(x,y,title,entries){
+export function commandMenu(x,y,title,entries,options={}){
   close();origin=document.activeElement;menu=el('div','context-menu');menu.setAttribute('role','menu');menu.setAttribute('aria-label',title);menu.append(el('div','menu-heading',title));
-  for(const item of entries){const b=button(item.name,()=>{close();Promise.resolve().then(item.fn).catch(error)},item.danger?'danger':'');b.disabled=Boolean(item.disabled);b.setAttribute('role','menuitem');menu.append(b)}
+  for(const item of entries){const b=button(item.name,()=>{close();Promise.resolve().then(item.fn).catch(error)},item.danger?'danger':'');if(item.icon)b.prepend(icon(item.icon));b.disabled=Boolean(item.disabled);b.setAttribute('role','menuitem');menu.append(b)}
+  if(options.glass)menuGlass=attachGlass(menu,{radius:14,strength:10,blur:14});
   placeMenu(x,y);menu.querySelector('button:not(:disabled)')?.focus();
 }
 function placeMenu(x,y){

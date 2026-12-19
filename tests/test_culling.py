@@ -118,6 +118,9 @@ def test_filters_merge_with_settings_and_reject_invalid_input(tmp_path):
         assert data(bridge.save_review_filters(filters)) == filters
         assert data(bridge.get_settings())['thumbnail_size'] == 200
         assert not bridge.save_review_filters([{'id': 'bad', 'name': 'bad', 'ratingFilter': True}])['ok']
+        aggregate = [{'id': 'all-library', 'name': '所有照片', 'libraryScope': 'all', 'activity': None}]
+        assert data(bridge.save_review_filters(aggregate)) == aggregate
+        assert not bridge.save_review_filters([{'id': 'bad-scope', 'name': 'bad', 'libraryScope': 'sd'}])['ok']
     finally:
         bridge._close()
 

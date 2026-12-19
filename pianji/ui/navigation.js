@@ -1,5 +1,5 @@
 import {state,$,resetLibrarySelection} from './store.js';
-const fields=['view','activity','person','identityId','stage','browse','sourceFolder','date','format','ratingFilter','stackMode','stackId'];
+const fields=['view','libraryScope','activity','person','identityId','stage','browse','sourceFolder','date','format','ratingFilter','stackMode','stackId'];
 state.history=[];
 /** Invalidate asynchronous navigation work even when the user picks the same destination. */
 export function beginNavigation(){return state.navigationRevision=(state.navigationRevision||0)+1}

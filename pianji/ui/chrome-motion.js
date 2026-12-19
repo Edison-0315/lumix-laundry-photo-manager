@@ -35,8 +35,9 @@ export function syncChrome(resize=false){
   seen=true;
 }
 function syncViewTransition(){
-  if(lastView===state.view)return;
-  const first=lastView===undefined;lastView=state.view;
+  const key=state.view==='sd'?'sd':state.libraryScope==='all'?'all-photos':state.identityId?'identity:'+state.identityId:'library';
+  if(lastView===key)return;
+  const first=lastView===undefined;lastView=key;
   const gallery=$('#gallery'),running=viewAnimation?.playState==='running';
   const presentation=running?getComputedStyle(gallery):null;
   const opacity=running?presentation.opacity:.78,transform=running?presentation.transform:'translateY(4px)';

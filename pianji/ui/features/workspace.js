@@ -57,6 +57,7 @@ export function setupWorkspace({
   culling,
   compare,
   identities,
+  allPhotos,
 }) {
   const begin = button('开始修图', () => editTasks.startForSelection().catch(error), 'primary');
   begin.id = 'start-edit'; begin.hidden = true;
@@ -77,20 +78,22 @@ export function setupWorkspace({
       );
     $("#title").textContent = isSD
       ? "选片"
+      : state.libraryScope === 'all' ? '所有照片'
       : state.identityId ? state.identities.find(i=>i.id===state.identityId)?.name || '人物身份'
       : state.activities.find((a) => a.id === state.activity)?.name || "照片库";
     $("#subtitle").textContent = isSD
       ? state.source?.path || "选择SD卡或照片文件夹，在这里查看和选片"
+      : state.libraryScope === 'all' ? '当前照片库 · 按拍摄日期从新到旧'
       : state.identityId ? '跨活动照片 · 保留原活动与目录' : "原片与成片关联管理 · 人物和修图阶段分别整理";
     $("#context").textContent = isSD
       ? "浏览来源 · 选择后导入"
       : "照片库 · " +
-        (state.identityId ? state.identities.find(i=>i.id===state.identityId)?.name || '人物身份' : state.people.find((p) => p.id === state.person)?.name || "全部人物");
+        (state.libraryScope === 'all' ? '所有照片' : state.identityId ? state.identities.find(i=>i.id===state.identityId)?.name || '人物身份' : state.people.find((p) => p.id === state.person)?.name || "全部人物");
     $("#choose-source").hidden = !isSD;
     $("#classify").hidden = isSD;
     $("#classify").disabled = !state.activity || state.busy;
     $("#source-read-label").hidden = !isSD;
-    $("#toggle-browse").hidden = isSD || Boolean(state.identityId) || state.person !== "all";
+    $("#toggle-browse").hidden = isSD || state.libraryScope === 'all' || Boolean(state.identityId) || state.person !== "all";
     $("#toggle-browse").textContent =
       state.browse === "folders" ? "平铺照片" : "人物文件夹";
     $("#stage-tabs").hidden = isSD;
@@ -104,6 +107,7 @@ export function setupWorkspace({
     $("#format-filter").value = state.format;
     sidebar.renderNavigation();
     identities?.renderNavigation();
+    allPhotos?.renderNavigation();
     document
       .querySelectorAll("[data-stage]")
       .forEach((b) =>
@@ -153,7 +157,7 @@ export function setupWorkspace({
         state.current = null;
         state.date = "all";
         state.onlySelected = false;
-        if(state.view==='library'&&!state.identityId&&!state.activity){
+        if(state.view==='library'&&state.libraryScope!=='all'&&!state.identityId&&!state.activity){
           state.activity=state.activities[0]?.id||null;
           safe(refresh)();
         }else render();

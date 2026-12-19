@@ -41,4 +41,51 @@ await check('late photo refresh cannot replace a newer activity result',async p=
  await p.evaluate(()=>fixture.pendingPhotos.shift()());await p.waitForTimeout(80);
  assert.deepEqual(await p.evaluate(()=>state.photos.map(p=>p.id)),['a','b','group']);assert.equal(await p.evaluate(()=>state.person),'p2');assert.equal(await p.locator('.photo[data-id=b]').count(),1);
 });
+await check('all photos combines activities sorts dates and keeps associated versions together',async p=>{
+ await p.evaluate(()=>{fixture.photos[0].captured_at='2026-10-01T12:00:00';fixture.photos[1].captured_at='2026-11-01T12:00:00';fixture.photos[1].primary_export_id='export-b';fixture.photos[1].assets.push({kind:'raw',path:'C:/lib/b.RW2'});fixture.photos[2].captured_at=null});
+ await p.locator('#all-photos').click();await p.waitForFunction(()=>document.querySelectorAll('.photo').length===3);
+ assert.equal(await p.locator('#title').textContent(),'所有照片');assert.equal(await p.locator('.folder-card').count(),0);
+ assert.deepEqual(await p.locator('.photo').evaluateAll(nodes=>nodes.map(n=>n.dataset.id)),['b','a','group']);
+ assert.equal(await p.locator('.photo[data-id=b]').count(),1);assert.equal(await p.evaluate(()=>state.activity),null);
+ await p.locator('#all-photos-activity-filter').selectOption('autumn');await p.waitForFunction(()=>document.querySelectorAll('.photo').length===2);
+ await p.locator('#all-photos-person-filter').selectOption('person:g');assert.equal(await p.locator('.photo[data-id=group]').count(),1);
+ await p.locator('#all-photos-person-filter').selectOption('all');await p.locator('#format-filter').selectOption('raw');assert.equal(await p.locator('.photo[data-id=b]').count(),1);
+ await p.locator('#select-all').click();assert.deepEqual(await p.evaluate(()=>[...state.selected.library]),['b']);
+ await p.locator('.photo[data-id=b]').dblclick();assert.equal(await p.locator('#viewer').evaluate(n=>n.open),true);assert.deepEqual(await p.evaluate(()=>[...state.selected.library]),['b']);await p.locator('#viewer-close').click();
+ await p.locator('[data-activity=spring]').click();await p.locator('#back').click();await p.waitForFunction(()=>state.libraryScope==='all'&&state.activity==='autumn');assert.equal(await p.locator('.photo[data-id=b]').count(),1);
+ await p.setViewportSize({width:1040,height:720});assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await p.locator('#all-photos').click();await p.waitForFunction(()=>document.querySelectorAll('.photo').length===3);await p.waitForTimeout(260);await p.screenshot({path:artifact('all-photos-final-1040.png')});
+});
+await check('all photos identity filters saved filters and edit return preserve aggregate scope',async p=>{
+ await p.locator('#all-photos').click();await p.locator('#all-photos-person-filter').selectOption('identity:i2');assert.equal(await p.locator('.photo').count(),1);
+ await p.locator('#save-review-filter').click();await p.getByLabel('筛选名称').fill('全部活动中的阿青');await p.locator('#modal').getByRole('button',{name:'保存',exact:true}).click();await p.waitForFunction(()=>!document.querySelector('#modal').open);
+ await p.locator('[data-activity=spring]').click();await p.locator('#saved-review-filters').selectOption(await p.evaluate(()=>fixture.filters[0].id));await p.waitForFunction(()=>state.libraryScope==='all'&&state.identityId==='i2');assert.equal(await p.locator('#title').textContent(),'所有照片');assert.equal(await p.locator('.photo[data-id=group]').count(),1);
+ await p.locator('#all-photos').click();await p.locator('[data-stage=pending]').click();await p.locator('.photo[data-id=a]').click();await p.locator('#start-edit').click();await p.waitForFunction(()=>fixture.task);assert.equal(await p.evaluate(()=>fixture.task.return_context.libraryScope),'all');
+ await p.locator('[data-activity=autumn]').click();await p.evaluate(()=>fixture.task=null);await p.waitForFunction(()=>state.editTask===null&&state.libraryScope==='all');assert.equal(await p.locator('#title').textContent(),'所有照片');assert.equal(await p.evaluate(()=>state.activity),null);
+});
+await check('all photos metadata survives stage and rating changes while loading',async p=>{
+ await p.evaluate(()=>{const original=pywebview.api.list_people;fixture.peopleQueue=[];pywebview.api.list_people=async act=>{const result=await original(act);return new Promise(resolve=>fixture.peopleQueue.push(()=>resolve(result)))}});
+ await p.locator('#all-photos').click();await p.waitForFunction(()=>fixture.peopleQueue.length>=2);
+ await p.locator('[data-stage=pending]').click();await p.locator('#rating-filter').selectOption('min:3');await p.evaluate(()=>fixture.peopleQueue.splice(0).forEach(resolve=>resolve()));
+ await p.waitForFunction(()=>document.querySelector('#all-photos-person-filter option[value="person:g"]'));
+ assert.equal(await p.evaluate(()=>state.stage),'pending');assert.equal(await p.evaluate(()=>state.ratingFilter),'min:3');assert.equal(await p.evaluate(()=>state.libraryScope),'all');
+ await p.locator('#all-photos-person-filter').selectOption('person:g');await p.waitForFunction(()=>fixture.peopleQueue.length>=2);await p.evaluate(()=>fixture.peopleQueue.splice(0).forEach(resolve=>resolve()));await p.waitForFunction(()=>document.querySelectorAll('.photo').length===1);
+ assert.equal(await p.locator('.photo[data-id=group]').count(),1);
+});
+await check('identity context menu targets clicked row without navigation or photo selection changes',async p=>{
+ await p.locator('[data-identity=i1]').click();await p.locator('.photo[data-id=a]').click();
+ await p.locator('[data-identity=i2]').click({button:'right'});const menu=p.getByRole('menu',{name:'跨活动人物'});await menu.waitFor();
+ assert.deepEqual(await menu.getByRole('menuitem').allTextContents(),['重命名','删除…']);assert.equal(await p.evaluate(()=>state.identityId),'i1');assert.deepEqual(await p.evaluate(()=>[...state.selected.library]),['a']);
+ assert(await menu.evaluate(n=>n.getAnimations().length>0),'menu has arrival animation');
+ await menu.getByRole('menuitem',{name:'重命名',exact:true}).click();await p.getByLabel('人物名称',{exact:true}).fill('阿青 · 新名称');await p.locator('#modal').getByRole('button',{name:'保存',exact:true}).click();await p.waitForFunction(()=>fixture.identities[1].name==='阿青 · 新名称');
+ assert.equal(await p.evaluate(()=>state.identityId),'i1');assert(!await p.evaluate(()=>fixture.calls.some(c=>c[0]==='move')));
+ await p.locator('[data-identity=i2]').focus();await p.keyboard.press('Shift+F10');await menu.getByRole('menuitem',{name:'删除…',exact:true}).click();await p.locator('#modal').getByRole('button',{name:'取消',exact:true}).click();assert(!await p.evaluate(()=>fixture.calls.some(c=>c[0]==='delete')));
+ await p.locator('[data-identity=i2]').click({button:'right'});await menu.getByRole('menuitem',{name:'删除…',exact:true}).click();await p.locator('#modal').getByRole('button',{name:'确认',exact:true}).click();await p.waitForFunction(()=>!fixture.identities.some(i=>i.id==='i2'));assert.equal(await p.evaluate(()=>fixture.photos.length),3);assert.equal(await p.evaluate(()=>state.identityId),'i1');
+});
+await check('identity context rename failure keeps draft and navigation has real intermediate motion',async p=>{
+ await p.locator('[data-identity=i1]').click({button:'right'});await p.getByRole('menuitem',{name:'重命名',exact:true}).click();await p.getByLabel('人物名称',{exact:true}).fill('保留我的输入');
+ await p.evaluate(()=>pywebview.api.update_identity=async()=>({ok:false,error:{message:'测试保存失败'}}));await p.locator('#modal').getByRole('button',{name:'保存',exact:true}).click();await p.locator('#modal [role=alert]').filter({hasText:'测试保存失败'}).waitFor();assert.equal(await p.getByLabel('人物名称',{exact:true}).inputValue(),'保留我的输入');await p.locator('#modal').getByRole('button',{name:'取消',exact:true}).click();
+ await p.locator('#all-photos').click();await p.locator('[data-identity=i1]').click();await p.locator('[data-identity=i2]').click();
+ const values=await p.evaluate(async()=>{const host=document.querySelector('#identities-section'),film=host.querySelector('.sidebar-selection');if(!film)return [];const result=[];for(let i=0;i<8;i++){await new Promise(requestAnimationFrame);result.push(getComputedStyle(film).transform)}return result});assert(new Set(values).size>1,'identity selection should move through real intermediate positions');
+ await p.locator('[data-identity=i1]').click();await p.screenshot({path:artifact('identity-navigation-final-1440.png')});
+});
 await browser.close();server.close();if(failures.length)throw Error(failures.join('\n'));console.log('PASS all identity checks')})().catch(e=>{console.error(e);server.close();process.exitCode=1});

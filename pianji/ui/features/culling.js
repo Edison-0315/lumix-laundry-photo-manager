@@ -3,10 +3,11 @@ import { api } from '../api.js';
 import { modal, field } from '../core/modal.js';
 import { remember, beginNavigation } from '../navigation.js';
 import { onCulling, renderGallery } from '../gallery.js';
+import {readAllPeople} from './all-photos.js';
 
 const terminal = new Set(['succeeded', 'partial', 'failed', 'cancelled']);
 const ratingValues = ['all', 'unrated', ...['exact', 'min'].flatMap(kind => [1,2,3,4,5].map(n => `${kind}:${n}`))];
-const filterFields = ['activity','person','identityId','stage','date','format','ratingFilter','stackMode'];
+const filterFields = ['libraryScope','activity','person','identityId','stage','date','format','ratingFilter','stackMode'];
 
 /** Owns UI requests only; photos, selection and filters remain in the one shared state. */
 export function createCullingController({ refresh, render, renderInspector }) {
@@ -244,19 +245,23 @@ export function createCullingController({ refresh, render, renderInspector }) {
     remember();
     const library = state.settings.library, view = state.view, loadTicket = ++filterTicket;
     const missing = [];
+    state.libraryScope=filter.libraryScope==='all'?'all':'activity';
     if (filter.activity && !state.activities.some(a => a.id === filter.activity)) missing.push('活动');
     const identityValid=filter.identityId&&state.identities?.some(i=>i.id===filter.identityId);
-    state.activity = identityValid&&filter.activity===null ? null : filter.activity && !missing.length ? filter.activity : state.activity;
+    state.activity = (identityValid||state.libraryScope==='all')&&filter.activity===null ? null : filter.activity && !missing.length ? filter.activity : state.activity;
+    if(state.libraryScope!=='all'&&!identityValid&&!state.activity)state.activity=state.activities[0]?.id||null;
     const targetActivity = state.activity;
     state.person = 'all'; state.stackId = null; state.onlySelected = false; state.current = null;
     for (const field of ['stage','date','format','ratingFilter','stackMode']) state[field] = filter[field] || ({stage:'all',date:'all',format:'all',ratingFilter:'all',stackMode:'flat'}[field]);
     if (state.view === 'library') {
       const people = state.activity ? await api('list_people', state.activity) : [];
+      const allPeople=state.libraryScope==='all'?await readAllPeople(state.activities):[];
       if (library !== state.settings.library || view !== state.view || loadTicket !== filterTicket ||
           targetActivity !== state.activity || navigation !== state.navigationRevision) return;
       state.people = people;
+      state.allPeople=allPeople;
       if (filter.person && filter.person !== 'all') {
-        if (state.people.some(p => p.id === filter.person)) state.person = filter.person;
+        if ((state.libraryScope==='all'?allPeople:people).some(p => p.id === filter.person)) state.person = filter.person;
         else missing.push('人物');
       }
       state.browse = 'photos';

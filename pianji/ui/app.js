@@ -13,6 +13,7 @@ import { setupCompare } from "./features/compare.js";
 import { syncSelection } from "./gallery.js";
 import { onBeforeLibraryChange } from "./library-manager.js";
 import { createIdentitiesController } from "./features/identities.js";
+import { createAllPhotosController } from "./features/all-photos.js";
 
 setupChrome();
 const tasks = createTaskController({
@@ -22,6 +23,7 @@ const tasks = createTaskController({
 });
 const editTasks = createEditTaskController({refresh, render: () => render(), closeCompare: () => compare.close()});
 const identities = createIdentitiesController({refresh, render: () => render()});
+const allPhotos = createAllPhotosController({refresh});
 const renderInspector = createInspector({ refresh, start: tasks.start, editTasks });
 const culling = createCullingController({refresh, render: () => render(), renderInspector});
 onBeforeLibraryChange(culling.beforeLibraryChange);
@@ -31,15 +33,16 @@ const sidebar = createSidebar({
   render: () => render(),
   start: tasks.start,
 });
-const render = setupWorkspace({ refresh, renderInspector, ...tasks, sidebar, editTasks, culling, compare, identities });
+const render = setupWorkspace({ refresh, renderInspector, ...tasks, sidebar, editTasks, culling, compare, identities, allPhotos });
 
 let refreshRevision = 0;
 async function refresh(options = null) {
   const ticket = ++refreshRevision, navigation = state.navigationRevision, view = state.view;
   let library = state.settings.library, activity = state.activity, identity = state.identityId;
+  const libraryScope = state.libraryScope;
   const isCurrent = () => ticket === refreshRevision && navigation === state.navigationRevision &&
     library === state.settings.library && view === state.view &&
-    activity === state.activity && identity === state.identityId;
+    activity === state.activity && identity === state.identityId && libraryScope === state.libraryScope;
   const settings = await api("get_settings");
   if (!isCurrent()) return;
   state.settings = settings;
@@ -53,11 +56,14 @@ async function refresh(options = null) {
     if (!isCurrent()) return;
     const identityMissing = identity && !state.identities.some(i => i.id === identity);
     const nextIdentity = identityMissing ? null : identity;
-    const nextActivity = nextIdentity && activity === null ? null
+    const nextActivity = libraryScope === 'all' ? (activities.some(a=>a.id===activity)?activity:null)
+      : nextIdentity && activity === null ? null
       : activities.some(a => a.id === activity) ? activity : activities[0]?.id || null;
     const people = nextActivity
       ? await api("list_people", nextActivity)
       : [];
+    if (!isCurrent()) return;
+    const allPeople = libraryScope === 'all' ? await allPhotos.syncPeople(activities,true) : [];
     if (!isCurrent()) return;
     const photos = await api("list_photos", {});
     if (!isCurrent()) return;
@@ -67,18 +73,19 @@ async function refresh(options = null) {
     state.activity = activity = nextActivity;
     state.identityId = identity = nextIdentity;
     state.people = people;
+    state.allPeople = allPeople;
     state.photos = photos;
     if (identityMissing) {
-      state.person = 'all'; state.browse = 'folders';
-      toast('人物身份已不存在，已返回活动');
+      state.person = 'all'; state.browse = libraryScope === 'all' ? 'photos' : 'folders';
+      toast(libraryScope === 'all' ? '人物身份已不存在，已返回所有照片' : '人物身份已不存在，已返回活动');
     }
     if (
       state.person !== "all" &&
-      !state.people.some((p) => p.id === state.person)
+      !(libraryScope === 'all' ? allPeople : people).some((p) => p.id === state.person)
     ) {
       state.person = "all";
       state.stage = "all";
-      state.browse = "folders";
+      state.browse = libraryScope === 'all' ? 'photos' : "folders";
     }
     const context =
       state.view === "library"
@@ -92,6 +99,7 @@ async function refresh(options = null) {
     if (!isCurrent()) return;
     state.activities = [];
     state.people = [];
+    state.allPeople = [];
     state.photos = [];
     state.identityId = identity = null;
   }

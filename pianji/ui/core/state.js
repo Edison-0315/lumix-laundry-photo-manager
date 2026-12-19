@@ -2,6 +2,8 @@
 export function createState() {
   const state = {
     view: "sd",
+    libraryScope: "activity",
+    allPeople: [],
     source: null,
     sourceFolder: "",
     format: "all",

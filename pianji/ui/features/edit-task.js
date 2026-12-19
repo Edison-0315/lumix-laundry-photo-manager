@@ -10,7 +10,7 @@ export function createEditTaskController({ refresh, render, closeCompare = () =>
   const supported = () => Boolean(window.pywebview?.api?.get_edit_task);
   const safe = fn => () => Promise.resolve().then(fn).catch(error);
   const captureContext = () => ({
-    view: 'library', activity: state.activity, person: state.person,
+    view: 'library', libraryScope: state.libraryScope, activity: state.activity, person: state.person,
     identityId: state.identityId,
     stage: 'pending', browse: 'photos', date: state.date, format: state.format,
     ratingFilter: state.ratingFilter, stackMode: state.stackMode, stackId: state.stackId,
@@ -98,6 +98,7 @@ export function createEditTaskController({ refresh, render, closeCompare = () =>
       await closed;
     }
     const context = task.return_context || {};
+    state.libraryScope=context.libraryScope==='all'?'all':'activity';
     for (const key of ['view','activity','person','identityId','stage','browse','date','format','ratingFilter','stackMode','stackId']) {
       if (context[key] !== undefined) state[key] = context[key];
     }

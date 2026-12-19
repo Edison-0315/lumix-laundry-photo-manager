@@ -6,15 +6,17 @@ export function createQueries(state) {
   function basePhotos() {
     return state.view === "sd"
       ? state.sourcePhotos
-      : state.photos.filter((p) => state.identityId
-          ? p.identity_ids?.includes(state.identityId) && (!state.activity || p.activity_id === state.activity)
-          : p.activity_id === state.activity);
+      : state.photos.filter((p) =>
+          (!state.identityId || p.identity_ids?.includes(state.identityId)) &&
+          (state.identityId || state.libraryScope === 'all'
+            ? !state.activity || p.activity_id === state.activity
+            : p.activity_id === state.activity));
   }
   function sourceDirs(p) {
     return p.relative_dirs || [p.relative_dir || ""];
   }
   function scopedPhotos(ignoreSelection = false) {
-    return basePhotos().filter(
+    const rows = basePhotos().filter(
       (p) =>
         (state.view !== "sd" ||
           state.sourceFolder === "*" ||
@@ -34,6 +36,10 @@ export function createQueries(state) {
         ratingMatches(p) &&
         (ignoreSelection || !state.onlySelected || selected().has(p.id)),
     );
+    // Sort a derived array: never reorder the catalog or the source scan.
+    if (state.view === 'library' && state.libraryScope === 'all')
+      rows.sort((a,b) => (b.captured_at || '').localeCompare(a.captured_at || '') || a.id.localeCompare(b.id));
+    return rows;
   }
   function ratingMatches(p) {
     const filter = state.ratingFilter || 'all', rating = p.rating || 0;
@@ -59,6 +65,7 @@ export function createQueries(state) {
   function libraryFolderMode() {
     return (
       state.view === "library" &&
+      state.libraryScope !== 'all' &&
       !state.identityId &&
       state.browse === "folders" &&
       state.person === "all"

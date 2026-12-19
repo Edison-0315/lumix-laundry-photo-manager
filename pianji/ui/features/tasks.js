@@ -58,6 +58,7 @@ export function createTaskController({ refresh, renderInspector, beforeSourceCha
             remember();
             state.activity = snap.result.activity_id;
             state.identityId = null;
+              state.libraryScope = 'activity';
             state.view = "library";
             state.person = "all";
             state.stage = "all";

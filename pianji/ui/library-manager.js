@@ -25,7 +25,7 @@ export async function libraryDialog(refresh){
     m.dialog.addEventListener('close',()=>{m.dialog.removeEventListener('cancel',preventCancel);if(!done)resolve(false)},{once:true});
     const activate=async choice=>{
       if(!choice)return;
-      resetLibrarySelection();clearChoices();clearHistory();state.browse='folders';state.activity=null;state.identityId=null;state.person='all';state.stage='all';state.date='all';state.format='all';invalidateLibraryPreviews();
+      resetLibrarySelection();clearChoices();clearHistory();state.browse='folders';state.activity=null;state.identityId=null;state.libraryScope='activity';state.allPeople=[];state.person='all';state.stage='all';state.date='all';state.format='all';invalidateLibraryPreviews();
       await refresh();done=true;resolve(true);if(m.content.isConnected&&m.dialog.open)m.dialog.close();
       if(choice.recovery?.errors?.length)toast('有文件需要恢复，请关闭占用程序后在设置中重试');
     };
@@ -52,7 +52,7 @@ export async function libraryDialog(refresh){
         const erase=async()=>{
           await api('delete_library',plan.token,name.value);
           recent.splice(0,recent.length,...await api('list_libraries'));
-          if(item.current){resetLibrarySelection();clearChoices();clearHistory();state.activity=null;state.identityId=null;state.person='all';state.stage='all';state.browse='folders';invalidateLibraryPreviews()}await refresh();
+          if(item.current){resetLibrarySelection();clearChoices();clearHistory();state.activity=null;state.identityId=null;state.libraryScope='activity';state.allPeople=[];state.person='all';state.stage='all';state.browse='folders';invalidateLibraryPreviews()}await refresh();
         };
         if(item.current)await changeLibrary(erase);else await erase();
         showHome();toast('照片库已移到 Windows 回收站；清空系统回收站后才释放空间');
