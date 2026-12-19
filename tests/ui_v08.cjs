@@ -29,8 +29,9 @@ const failures=[];
  const matrix=p=>p.locator('#viewer-image').evaluate(im=>{const m=new DOMMatrix(getComputedStyle(im).transform);return {scale:m.a,x:m.e,y:m.f}});
  await check('pointer anchored zoom',async p=>{
   await open(p);const before=await p.locator('#viewer-image').boundingBox(),rx=.64,ry=.57,x=before.x+before.width*rx,y=before.y+before.height*ry;
+  await p.locator('#viewer-canvas').evaluate(canvas=>canvas.addEventListener('wheel',event=>{const r=document.querySelector('#viewer-image').getBoundingClientRect();window.wheelAnchor={rx:(event.clientX-r.x)/r.width,ry:(event.clientY-r.y)/r.height,x:event.clientX,y:event.clientY}},{capture:true,once:true}));
   await p.mouse.move(x,y);await p.mouse.wheel(0,-120);await p.waitForTimeout(750);
-  const after=await p.locator('#viewer-image').boundingBox();assert(after.width>before.width);assert(Math.abs(after.x+after.width*rx-x)<2,'zoom must keep the pointed image pixel under the cursor');assert(Math.abs(after.y+after.height*ry-y)<2);assert.match(await p.locator('#viewer-zoom').textContent(),/%/);
+  const after=await p.locator('#viewer-image').boundingBox(),anchor=await p.evaluate(()=>wheelAnchor);assert(after.width>before.width);assert(Math.abs(after.x+after.width*anchor.rx-anchor.x)<2,'zoom must keep the pixel pointed at the actual wheel event under the cursor: '+JSON.stringify({before,after,anchor}));assert(Math.abs(after.y+after.height*anchor.ry-anchor.y)<2);assert.match(await p.locator('#viewer-zoom').textContent(),/%/);
   await p.keyboard.press('ArrowRight');await p.waitForFunction(()=>document.querySelector('#viewer-name').textContent==='漫展_b'&&!document.querySelector('#viewer-image').hidden);await p.waitForTimeout(250);
   const next=await matrix(p);assert(Math.abs(next.x)<1&&Math.abs(next.y)<1);assert(next.scale<1);assert.equal(await p.locator('#viewer-position').textContent(),'2 / 3');
  });

@@ -14,6 +14,7 @@ export function syncSelection(){
   for(const id of new Set([...drawn,...set])){if(drawn.has(id)===set.has(id))continue;const card=cards.get(id);if(!card)continue;const checked=set.has(id);card.classList.toggle('checked',checked);card.setAttribute('aria-selected',String(checked));const pick=card.querySelector('.pick');pick.textContent=checked?'✓':'';pick.setAttribute('aria-pressed',String(checked))}
   drawn=new Set([...set].filter(id=>cards.has(id)));
   const folderCount=choices(folderScope()).size;
+  $('footer').classList.toggle('has-selection',set.size+folderCount>0);
   const count=libraryFolderMode()?`已选 ${folderCount} 个文件夹`:`已选 ${set.size} 张`+(state.view==='sd'&&folderCount?` · ${folderCount} 个文件夹`:'');if($('#selection-count').textContent!==count)$('#selection-count').textContent=count;
   $('#import').disabled=!set.size||state.busy;
   const rows=libraryFolderMode()?[]:visible();$('#select-all').textContent=rows.length&&rows.every(p=>set.has(p.id))?'取消全选':'全选';

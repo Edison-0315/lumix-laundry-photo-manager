@@ -1,11 +1,24 @@
 import {state,$,selected,visible} from './store.js';
 import {preview} from './previews.js';
 import {spring,reducedMotion} from './motion.js';
+import {spatialMotion} from './chrome-motion.js';
 
 let sequence=[],index=0,token=0,ready=false,pan=null,returnFocus=null,selectionChanged=false;
 let hooks={selection:()=>{},closed:()=>{}},motion;
+let entryRect=null,entryFromInspector=false;
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 const active=()=>sequence[index];
+function sourceRect(id,origin=null){
+  const source=origin||[...$('#gallery').querySelectorAll('.photo')].find(card=>card.dataset.id===id)?.querySelector('.picture');
+  if(!source?.isConnected)return null;
+  const rect=source.getBoundingClientRect(),clip=origin?{top:0,left:0,right:innerWidth,bottom:innerHeight}:$('#gallery').getBoundingClientRect();
+  if(rect.bottom<=clip.top||rect.top>=clip.bottom||rect.right<=clip.left||rect.left>=clip.right)return null;
+  return {x:rect.x,y:rect.y,width:rect.width,height:rect.height};
+}
+function transformAt(rect){
+  const image=$('#viewer-image'),canvas=$('#viewer-canvas').getBoundingClientRect();
+  return {scale:Math.min(rect.width/image.naturalWidth,rect.height/image.naturalHeight),x:rect.x+rect.width/2-canvas.x-canvas.width/2,y:rect.y+rect.height/2-canvas.y-canvas.height/2};
+}
 function bounds(scale){
   const image=$('#viewer-image'),canvas=$('#viewer-canvas');
   return {x:Math.max(0,(image.naturalWidth*scale-canvas.clientWidth)/2),y:Math.max(0,(image.naturalHeight*scale-canvas.clientHeight)/2)};
@@ -41,7 +54,7 @@ export function fitViewer(){
 }
 async function loadPhoto(){
   const photo=active();if(!photo)return;
-  stopPan();motion.stop();ready=false;const request=++token;
+  stopPan();motion.stop();$('#viewer-image').getAnimations().forEach(animation=>animation.cancel());ready=false;const request=++token;
   state.current=photo.id;hooks.selection();
   $('#viewer-name').textContent=photo.stem;$('#viewer-image').hidden=true;$('#viewer-zoom').textContent='—';
   setLoading(true,'正在读取大图…');syncControls();
@@ -53,18 +66,22 @@ async function loadPhoto(){
     // Decode offscreen so an older image's load/error cannot mutate the new one.
     const decoded=new Image();decoded.src=result.url;await decoded.decode();if(!valid())return;
     const image=$('#viewer-image');image.src=result.url;image.alt=photo.stem;image.hidden=false;ready=true;
-    fitViewer();setLoading(false);syncControls();
+    fitViewer();
+    if(entryRect&&spatialMotion()){
+      const target=motion.value;motion.jump(transformAt(entryRect));motion.to(target);
+    }
+    entryRect=null;setLoading(false);syncControls();
   }catch(error){if(valid()){ready=false;setLoading(false,error.message||'无法预览这张照片');syncControls()}}
 }
-export function openViewer(id){
+export function openViewer(id,origin=null){
   if(!$('#viewer').open){
     // Native close dispatches an event later. Flush a previous filtered session
     // before replacing its state if the user reopens within that same task.
     if(selectionChanged){hooks.closed(true);selectionChanged=false}
     sequence=[...visible()];index=sequence.findIndex(p=>p.id===id);if(index<0)return;
-    selectionChanged=false;returnFocus=document.activeElement;
+    selectionChanged=false;returnFocus=document.activeElement;entryFromInspector=Boolean(origin?.closest('.inspector'));entryRect=spatialMotion()?sourceRect(id,origin):null;
     $('#viewer').showModal();$('#viewer-canvas').focus({preventScroll:true});
-  }else{const next=sequence.findIndex(p=>p.id===id);if(next<0)return;index=next}
+  }else{const next=sequence.findIndex(p=>p.id===id);if(next<0)return;index=next;entryRect=null}
   return loadPhoto();
 }
 export function setupViewer(callbacks){
@@ -82,13 +99,14 @@ export function setupViewer(callbacks){
     const anchorY=clamp(py,value.y-image.naturalHeight*value.scale/2,value.y+image.naturalHeight*value.scale/2);
     // Both translation and scale use the same spring, keeping this image pixel anchored.
     const next={scale:targetScale,x:anchorX-(anchorX-value.x)*ratio,y:anchorY-(anchorY-value.y)*ratio};
-    // Small images may move within the letterbox; large images must keep
-    // covering the canvas. Never anchor an imaginary pixel outside the photo.
-    const limitX=Math.abs(image.naturalWidth*targetScale-r.width)/2,limitY=Math.abs(image.naturalHeight*targetScale-r.height)/2;
+    // Preserve the pointed pixel even when a zoom interrupts the entry flight.
+    // Keep at least a small photo edge visible without forcing it back to center.
+    const width=image.naturalWidth*targetScale,height=image.naturalHeight*targetScale;
+    const limitX=(width+r.width)/2-Math.min(48,width/2,r.width/2),limitY=(height+r.height)/2-Math.min(48,height/2,r.height/2);
     next.x=clamp(next.x,-limitX,limitX);next.y=clamp(next.y,-limitY,limitY);
     motion.to(next);
   }
-  function step(delta){if(sequence[index+delta]){index+=delta;loadPhoto()}}
+  function step(delta){if(sequence[index+delta]){entryRect=null;index+=delta;loadPhoto()}}
   function toggle(){const photo=active();if(!photo)return;const set=selected();set.has(photo.id)?set.delete(photo.id):set.add(photo.id);state.anchor[state.view]=photo.id;selectionChanged=true;hooks.selection();syncControls()}
   $('#viewer-select').onclick=toggle;$('#viewer-retry').onclick=()=>loadPhoto();
   $('#viewer-in').onclick=()=>zoom(1.25);$('#viewer-out').onclick=()=>zoom(.8);$('#viewer-fit').onclick=fitViewer;
@@ -97,6 +115,12 @@ export function setupViewer(callbacks){
   $('#viewer-close').onclick=()=>dialog.close();
   dialog.addEventListener('close',()=>{
     if(dialog.open)return; // A queued close event may arrive after an immediate reopen.
+    const destination=ready&&spatialMotion()?(entryFromInspector?sourceRect(active()?.id,$('.inspector .large-thumb')):sourceRect(active()?.id)):null;
+    if(destination){
+      const value=motion.value,target=transformAt(destination),image=$('#viewer-image');
+      image.animate([{transform:`translate(${value.x}px,${value.y}px) scale(${value.scale})`,opacity:1},{transform:`translate(${target.x}px,${target.y}px) scale(${target.scale})`,opacity:.1}],{duration:180,easing:'cubic-bezier(.23,1,.32,1)',fill:'forwards'});
+    }
+    entryRect=null;
     token++;stopPan();motion.stop();ready=false;setLoading(false);hooks.closed(selectionChanged);selectionChanged=false;
     const card=[...$('#gallery').querySelectorAll('.photo')].find(node=>node.dataset.id===state.current);
     const target=card||(returnFocus?.isConnected&&returnFocus!==document.body?returnFocus:$('#gallery'));

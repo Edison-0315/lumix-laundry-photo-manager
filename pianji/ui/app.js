@@ -9,8 +9,10 @@ import {setupContextMenu,commandMenu} from './context-menu.js';
 import {bindChoice,choices,syncChoices,clearChoices,folderScope,selectableFolderKeys} from './choice-list.js';
 import {remember,goBack,clearHistory} from './navigation.js';
 import {icon,decorateControls} from './icons.js';
+import {setupChrome,syncChrome} from './chrome-motion.js';
 
 let taskId=null,inspectorRevision=0,proposedSource=null;
+setupChrome();
 const safe=fn=>(...args)=>Promise.resolve().then(()=>fn(...args)).catch(error);
 
 async function refresh(){
@@ -42,7 +44,7 @@ function render(){
   $('#stage-tabs').hidden=isSD;$('#people-section').hidden=isSD;$('#import').hidden=!isSD;$('#library-actions').hidden=isSD;
   $('#library-path').textContent=state.settings.library||'尚未选择照片库';$('#choose-library').textContent='管理照片库';$('#format-filter').value=state.format;
   $('#activities').replaceChildren(...state.activities.map(a=>{const b=sideButton(a.name,a.id===state.activity,()=>openActivity(a.id));b.firstElementChild.replaceWith(icon('calendar'));b.dataset.activity=a.id;return b}));
-  $('#people-all').classList.toggle('active',state.person==='all');$('#people-body').hidden=state.peopleCollapsed;$('#people-collapse').textContent=(state.peopleCollapsed?'▸':'▾')+' 人物';$('#people-collapse').setAttribute('aria-expanded',String(!state.peopleCollapsed));
+  $('#people-all').classList.toggle('active',state.person==='all');$('#people-body').hidden=state.peopleCollapsed;$('#people-collapse').setAttribute('aria-expanded',String(!state.peopleCollapsed));
   $('#people').replaceChildren(...state.people.map(p=>{const b=sideButton(p.name,state.person===p.id,()=>openPerson(p.id),state.photos.filter(row=>row.activity_id===state.activity&&row.person_id===p.id).length);b.firstElementChild.replaceWith(icon(p.role==='group'?'users':p.role==='unclassified'?'inbox':'person'));b.dataset.person=p.id;return b}));
   const crumbs=$('#library-breadcrumbs');crumbs.hidden=isSD;crumbs.replaceChildren(button('全部人物',()=>openPerson('all')));if(state.person!=='all'){crumbs.append(el('span','muted','/'),button(state.people.find(p=>p.id===state.person)?.name||'人物',()=>openPerson(state.person)));if(state.stage!=='all')crumbs.append(el('span','muted','/'),el('span','',({pending:'选出原片',edited:'已修原片',exports:'成片'})[state.stage]))}else if(state.browse==='photos')crumbs.append(el('span','small muted','/ 平铺照片'));
   renderFolders();
@@ -51,7 +53,7 @@ function render(){
   const date=$('#date-filter');date.replaceChildren();for(const value of ['all',...dates]){const o=el('option','',value==='all'?'所有日期':value==='unknown'?'拍摄日期未知':value);o.value=value;date.append(o)}if(!dates.includes(state.date))state.date='all';date.value=state.date;
   $('#only-selected').checked=state.onlySelected;
   if(!visible().some(p=>p.id===state.current))state.current=visible().find(p=>selected().has(p.id))?.id||null;
-  renderGallery();renderInspector();decorateControls();$('#library-path').title=state.settings.library||'';
+  renderGallery();renderInspector();decorateControls();syncChrome();$('#library-path').title=state.settings.library||'';
 }
 function chooseFolder(path){if(state.sourceFolder!==path)remember();state.sourceFolder=path;state.date='all';state.onlySelected=false;state.current=null;render()}
 function renderFolders(){
@@ -70,7 +72,7 @@ async function renderInspector(){
   if(!p)$('#ambient-photo').style.backgroundImage='none';
   if(!p){const empty=el('div','empty');empty.append(el('span','','选择一张照片'),el('small','','单击选择 · 双击查看大图\n拖动可批量选择'));box.append(empty);return}
   const thumb=el('div','large-thumb'),badge=el('span','format-chip',[...new Set(assets(p).filter(a=>a.kind==='jpeg'||a.kind==='raw').map(a=>a.kind==='raw'?'RAW':'JPG'))].join(' + '));badge.setAttribute('aria-label','文件格式 '+badge.textContent);
-  const showThumb=im=>thumb.replaceChildren(im,badge);showThumb(el('span','muted small','正在读取…'));thumb.onclick=()=>openViewer(p.id);box.append(thumb,el('div','file-title',p.stem));
+  const showThumb=im=>thumb.replaceChildren(im,badge);showThumb(el('span','muted small','正在读取…'));thumb.onclick=()=>openViewer(p.id,thumb);box.append(thumb,el('div','file-title',p.stem));
   const dl=el('dl');const add=(k,v)=>dl.append(el('dt','',k),el('dd','',v));
   const fields=new Map();for(const label of ['文件大小','拍摄日期','相机型号','镜头焦段','镜头型号','相机参数']){add(label,'读取中…');fields.set(label,dl.lastElementChild)}
   const fillDetails=details=>{
