@@ -23,7 +23,7 @@ try {
 $timer=[Diagnostics.Stopwatch]::StartNew();$foundMain=$null
 while($timer.Elapsed.TotalSeconds -lt 45 -and !$app.HasExited) {
  $nativeWindows=@([NativeSmoke]::Find($app.Id))
- $foundMain=$nativeWindows | Where-Object {$_ -match '\|(True|False)\|洗衣机管理器 v0\.14\.3$'} | Select-Object -First 1
+ $foundMain=$nativeWindows | Where-Object {$_ -match '\|(True|False)\|洗衣机管理器 v0\.14\.4$'} | Select-Object -First 1
  if($foundMain){break};Start-Sleep -Milliseconds 200
 }
 if(!$foundMain){throw ('No visible native window; PID='+$app.Id+'; windows='+($nativeWindows -join '; '))}
@@ -47,4 +47,4 @@ if(!$app.WaitForExit(30000)){throw 'WM_CLOSE did not exit within 30 seconds'}
 $result=[ordered]@{exe=$Exe;pid=$app.Id;enumWindow=$foundMain;visibleStartupSeconds=$visibleStartupSeconds;fileVersion=$version.FileVersion;productVersion=$version.ProductVersion;hiddenLaunchRestored=$hiddenLaunch;visibleAfterRestore=$visibleAfterRestore;memorySnapshot='idle startup after 3 seconds; working set, not peak';mainWorkingSetBytes=$mainWorkingSet;webviewProcessCount=$webviews.Count;webviewWorkingSetBytes=$webviewWorkingSet;combinedWorkingSetBytes=$mainWorkingSet+$webviewWorkingSet;close='WM_CLOSE';exitCode=$app.ExitCode;isolatedLocalAppData=$ConfigRoot;startupErrorExists=(Test-Path -LiteralPath (Join-Path $ConfigRoot 'Pianji/startup-error.log'))}
 $result | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 $Output
 $result | ConvertTo-Json -Depth 4
-if($app.ExitCode -ne 0 -or $version.ProductVersion -ne '0.14.3' -or $result.startupErrorExists){exit 1}
+if($app.ExitCode -ne 0 -or $version.ProductVersion -ne '0.14.4' -or $result.startupErrorExists){exit 1}

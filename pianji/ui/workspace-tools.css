@@ -1,0 +1,38 @@
+/* Functional glass belongs to the two tool surfaces, with sharp controls above. */
+.toolbar.workspace-tools,#culling-actions.workspace-tools{position:relative;flex:none;isolation:isolate;margin:6px 16px 10px;padding:10px 12px;gap:8px;border:1px solid #ffffff26;border-radius:18px;background:transparent;box-shadow:0 5px 18px #0003;transition:border-color var(--motion-fast) ease}
+.workspace-tools>.lens-backdrop{background:linear-gradient(128deg,#ffffff15,transparent 45%,#e6c18b05),#24282fa6;box-shadow:inset 0 1px 0 #ffffff24,inset 0 -1px 0 #ffffff08}
+.workspace-tools>.lens-backdrop::after{border-color:#ffffff16;background:linear-gradient(140deg,#ffffff07,transparent 40%)}
+.workspace-tools:focus-within{border-color:#e6c18b75}
+.workspace-tools>label,.workspace-tools>.culling-filters{min-width:0}
+.workspace-tools select{background:#ffffff07;border:1px solid #ffffff12;border-radius:9px;min-height:32px;transition:background-color var(--motion-fast) ease,border-color var(--motion-fast) ease}
+.workspace-tools select:focus-visible{border-color:var(--accent)}
+.workspace-tools button{background:transparent;border-color:#ffffff12;border-radius:9px}
+.workspace-tools .thumbnail-control{min-height:36px;gap:5px;padding:2px 7px;border:1px solid #ffffff0c;border-radius:12px;box-shadow:none;background:#ffffff05}
+.workspace-tools .thumbnail-control button{border-color:transparent}
+#culling-actions.workspace-tools{min-height:54px;row-gap:8px}
+@media(hover:hover) and (pointer:fine){
+  .workspace-tools select:hover,.workspace-tools button:not(:disabled):hover{background:#ffffff12;border-color:#ffffff2e}
+}
+/* Customizable native selects keep real option/optgroup, focus and keyboard semantics. */
+@supports(appearance:base-select){
+  .workspace-tools select,.workspace-tools select::picker(select){appearance:base-select}
+  .workspace-tools select::picker(select){color:var(--text);background:#25282ff2;border:1px solid #ffffff30;border-radius:12px;padding:5px;box-shadow:0 12px 30px #0006;backdrop-filter:blur(14px);opacity:1;transform:translateY(0) scale(1);transform-origin:top center;transition:opacity 140ms ease,transform 160ms var(--ease-fluid),display 160ms allow-discrete,overlay 160ms allow-discrete}
+  .workspace-tools select:not(:open)::picker(select){opacity:0;transform:translateY(-3px) scale(.98);pointer-events:none}
+  .workspace-tools select::picker-icon{color:var(--muted);transition:rotate 160ms var(--ease-fluid)}
+  .workspace-tools select:open::picker-icon{rotate:180deg}
+  .workspace-tools option{padding:7px 10px;border-radius:7px;font-size:12px;min-height:32px}
+  .workspace-tools option:checked{background:#e6c18b20;color:var(--text)}
+  .workspace-tools optgroup{color:var(--muted);font-size:11px}
+  @starting-style{.workspace-tools select:open::picker(select){opacity:0;transform:translateY(-3px) scale(.98)}}
+}
+@supports(transition-behavior:allow-discrete){
+  #culling-actions.workspace-tools{opacity:1;transform:translateY(0);transition:opacity 160ms ease,transform 180ms var(--ease-fluid),border-color var(--motion-fast) ease,display 180ms allow-discrete}
+  #culling-actions.workspace-tools[hidden]{opacity:0;transform:translateY(-4px);pointer-events:none}
+  @starting-style{#culling-actions.workspace-tools:not([hidden]){opacity:0;transform:translateY(-4px)}}
+}
+@media(max-width:1150px){.toolbar.workspace-tools,#culling-actions.workspace-tools{margin-inline:10px;padding:9px 10px;gap:7px}}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active){
+  .workspace-tools.lens-surface{background:var(--panel);border-color:var(--muted);box-shadow:none}
+  .workspace-tools select::picker(select){background:Canvas;color:CanvasText;backdrop-filter:none}
+}
+@media(prefers-reduced-motion:reduce){.workspace-tools select::picker(select),.workspace-tools select::picker-icon{transition:none!important;transform:none!important}}

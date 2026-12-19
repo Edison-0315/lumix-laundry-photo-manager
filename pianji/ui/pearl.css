@@ -62,9 +62,9 @@ main>footer.has-selection{border-color:#ffffff2c}
 #viewer .viewer-toolbar>.lens-backdrop{background:linear-gradient(145deg,#ffffff08,transparent 60%),#23262cce;box-shadow:inset 0 1px 0 #ffffff10}
 
 @supports (interpolate-size:allow-keywords){
-  #people-body{interpolate-size:allow-keywords;height:auto;opacity:1;overflow:clip;transition:height 240ms var(--ease-fluid),opacity 180ms ease,display 240ms allow-discrete}
-  #people-body[hidden]{height:0;opacity:0}
-  @starting-style{#people-body:not([hidden]){height:0;opacity:0}}
+  #people-body.people-disclosure-motion{interpolate-size:allow-keywords;height:auto;opacity:1;overflow:clip;transition:height 240ms var(--ease-fluid),opacity 180ms ease,display 240ms allow-discrete}
+  #people-body.people-disclosure-motion[hidden]{height:0;opacity:0}
+  @starting-style{#people-body.people-disclosure-motion:not([hidden]){height:0;opacity:0}}
 }
 @media(max-width:1150px){
   .shell{--side-width:180px;grid-template-columns:var(--side-width) minmax(390px,1fr) 240px}

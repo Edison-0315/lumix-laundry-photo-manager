@@ -4,6 +4,7 @@ import { modal, field } from '../core/modal.js';
 import { remember, beginNavigation } from '../navigation.js';
 import { onCulling, renderGallery } from '../gallery.js';
 import {readAllPeople} from './all-photos.js';
+import {attachToolGlass} from '../chrome-motion.js';
 
 const terminal = new Set(['succeeded', 'partial', 'failed', 'cancelled']);
 const ratingValues = ['all', 'unrated', ...['exact', 'min'].flatMap(kind => [1,2,3,4,5].map(n => `${kind}:${n}`))];
@@ -312,7 +313,7 @@ export function createCullingController({ refresh, render, renderInspector }) {
     bar.append(selectControl('saved-review-filters','保存筛选',[['','加载筛选']],e=>{const filter=state.savedReviewFilters.find(f=>f.id===e.target.value);e.target.value='';if(filter)safe(()=>loadFilter(filter))()}));
     add('save-review-filter','保存筛选',saveFilter);add('manage-review-filters','管理筛选',manageFilters);
     const status=el('span','small muted');status.id='review-status';status.setAttribute('role','status');bar.append(status);
-    add('review-retry','重试保存',retry);$('#gallery').before(bar);
+    add('review-retry','重试保存',retry);attachToolGlass(bar);$('#gallery').before(bar);
   }
   function renderControls() {
     mount(); const show=available();$('#culling-controls').hidden=!show;$('#culling-actions').hidden=!show;

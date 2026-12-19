@@ -1,19 +1,19 @@
-# LUMIX 洗衣机管理器 · Windows 0.14.3
+# LUMIX 洗衣机管理器 · Windows 0.14.4
 
 面向摄影师的本地照片管理工具。支持从存储卡和本地目录选片，按活动与人物整理照片，关联 JPEG 和 RAW，并与本机 Photoshop 配合使用。
 
-[下载 Windows 便携包](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/download/v0.14.3/LUMIX-Photo-Manager-Windows-0.14.3.zip)　·　[本版附件与校验](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/tag/v0.14.3)　·　[Windows 版本历史](https://github.com/Edison-0315/lumix-laundry-photo-manager/blob/main/docs/Windows-版本历史.md)
+[下载 Windows 便携包](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/download/v0.14.4/LUMIX-Photo-Manager-Windows-0.14.4.zip)　·　[本版附件与校验](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/tag/v0.14.4)　·　[Windows 版本历史](https://github.com/Edison-0315/lumix-laundry-photo-manager/blob/main/docs/Windows-版本历史.md)
 
 这是历史版本，供回顾或对照使用。请使用单独的照片库副本试用旧版，避免用旧版直接打开新版照片库。
 
 ## 本版更新
 
-- 选片、照片库和所有照片共用滑动高亮，切换时主区和侧栏同步过渡。
-- 照片与文件夹的选择和取消加入勾选、边框与轻微收放反馈，连续多选时命中位置不变。
+- 已展开的人物菜单切回照片库时保持展开，手动收起也不再重建整片照片网格。
+- 减轻缩略图滑杆调整列数时的跳动，统一筛选和选片工具栏的外观。
 
 ## 快速开始
 
-1. 在 Windows 11 上下载 `LUMIX-Photo-Manager-Windows-0.14.3.zip`。完整解压到新目录，保留同目录下的 `_internal` 文件夹。
+1. 在 Windows 11 上下载 `LUMIX-Photo-Manager-Windows-0.14.4.zip`。完整解压到新目录，保留同目录下的 `_internal` 文件夹。
 2. 退出旧版，双击 `洗衣机管理器.exe`。界面依赖 Microsoft Edge WebView2 Runtime。
 3. 打开或新建本地照片库。先选择来源浏览照片，勾选后导入。导入会复制文件，存储卡上的原件保持原样。
 

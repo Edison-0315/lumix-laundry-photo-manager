@@ -30,7 +30,6 @@ export function syncSidebarDetails(){
 }
 export function setupSidebar(){
   attachGlass($('.sidebar'),{radius:22,strength:12,blur:20});
-  attachGlass($('.thumbnail-control'),{radius:22,strength:10,blur:8});
   for(const selector of ['.sidebar nav','#activities-section','#people-body','#source-section'])registerSidebarGroup($(selector));
 }
 export function registerSidebarGroup(host){

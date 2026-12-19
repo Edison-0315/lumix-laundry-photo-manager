@@ -23,7 +23,7 @@ for i in range(4):
 bridge = Bridge(root / 'Pianji')
 bridge._switch_library(root / 'library')
 bridge._lib.import_groups(scan_source(source), 'motion-smoke')
-window = webview.create_window('Motion smoke 0.14.3', str(Path('pianji/ui/index.html').resolve()), js_api=bridge, width=1440, height=960)
+window = webview.create_window('Motion smoke 0.14.4', str(Path('pianji/ui/index.html').resolve()), js_api=bridge, width=1440, height=960)
 bridge._window = window
 cleanup = bind_window_motion(window, bridge._close, bridge._confirm_review_close)
 result = {}
@@ -45,6 +45,7 @@ def run():
         time.sleep(.7)  # Let initial model/optical setup finish before interaction sampling.
         result['reducedMotion'] = window.evaluate_js("matchMedia('(prefers-reduced-motion: reduce)').matches")
         result['sharedTopNavigation'] = window.evaluate_js("document.querySelectorAll('.sidebar nav #all-photos').length===1")
+        result['nativePickerSupported'] = window.evaluate_js("CSS.supports('appearance','base-select')")
         window.evaluate_js("""
             window.motionTrace=[];window.traceDone=false;const started=performance.now();
             function tick(t){const lens=document.querySelector('.sidebar nav>.sidebar-selection');motionTrace.push({t:t-started,y:lens.getBoundingClientRect().y,opacity:+getComputedStyle(document.querySelector('main')).opacity});if(t-started<900)requestAnimationFrame(tick);else traceDone=true}requestAnimationFrame(tick);
@@ -57,6 +58,8 @@ def run():
             assert len({round(f['y'], 1) for f in result['navigationFrames']}) >= 5
         wait("document.querySelectorAll('.photo').length===4")
         time.sleep(.2)
+        result['toolGlass'] = window.evaluate_js("['.toolbar','#culling-actions'].map(s=>{const n=document.querySelector(s+' > .lens-backdrop');return Boolean(n&&getComputedStyle(n).backdropFilter.includes('url('))})")
+        assert all(result['toolGlass'])
         window.evaluate_js("""
             window.selectionTrace=[];window.selectionDone=false;const card=document.querySelector('.photo'),started=performance.now();
             function tick(t){selectionTrace.push({t:t-started,transform:getComputedStyle(card.querySelector('.picture')).transform,checked:card.classList.contains('checked')});if(t-started<320)requestAnimationFrame(tick);else selectionDone=true}requestAnimationFrame(tick);card.click();

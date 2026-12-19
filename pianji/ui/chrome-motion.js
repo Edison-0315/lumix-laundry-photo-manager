@@ -4,9 +4,16 @@ import {spring,reducedMotion} from './motion.js';
 import {setupSidebar,syncSidebar,syncSidebarDetails} from './sidebar-motion.js';
 import {choices,folderScope} from './choice-list.js';
 let indicator,slide,seen=false,input='pointer',lastWidth=0,lastView,viewAnimation,viewHost;
+const toolSurfaces=new WeakMap();
+export function attachToolGlass(host){
+  if(!host||toolSurfaces.has(host))return;
+  host.classList.add('workspace-tools');
+  toolSurfaces.set(host,attachGlass(host,{radius:18,strength:12,blur:14}));
+}
 export const spatialMotion=()=>input==='pointer'&&!reducedMotion();
 export function setupChrome(){
   setupSidebar();
+  attachToolGlass($('.toolbar'));
   attachGlass($('footer'),{radius:20,strength:14,blur:8});
   attachGlass($('#modal'),{radius:22,strength:16,blur:12});
   attachGlass($('.viewer-toolbar'),{radius:18,strength:12,blur:10});

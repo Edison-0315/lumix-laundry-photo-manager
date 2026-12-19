@@ -16,6 +16,7 @@ import { commandMenu } from "../context-menu.js";
 import { newActivityDialog } from "./import-dialogs.js";
 import { managePeopleDialog, deletePeopleDialog } from "./people-dialogs.js";
 import { deleteActivityDialog } from "./trash-dialogs.js";
+import {syncSidebar} from '../sidebar-motion.js';
 
 export function createSidebar({ refresh, render, start }) {
   const safe =
@@ -233,12 +234,7 @@ export function createSidebar({ refresh, render, start }) {
       }),
     );
     $("#people-all").classList.toggle("active", state.libraryScope === 'activity' && !state.identityId && state.person === "all");
-    $("#people-body").hidden = state.peopleCollapsed;
-    $("#people-body").inert = state.peopleCollapsed;
-    $("#people-collapse").setAttribute(
-      "aria-expanded",
-      String(!state.peopleCollapsed),
-    );
+    syncPeopleDisclosure();
     $("#people").replaceChildren(
       ...state.people.map((p) => {
         const b = sideButton(
@@ -291,9 +287,16 @@ export function createSidebar({ refresh, render, start }) {
   }
   $("#new-activity").onclick = safe(createActivity);
   $("#people-all").onclick = () => openPerson("all");
+  function syncPeopleDisclosure(animate=false){
+    const body=$('#people-body');
+    body.classList.toggle('people-disclosure-motion',animate);
+    body.hidden=state.peopleCollapsed;body.inert=state.peopleCollapsed;
+    $('#people-collapse').setAttribute('aria-expanded',String(!state.peopleCollapsed));
+  }
   $("#people-collapse").onclick = () => {
     state.peopleCollapsed = !state.peopleCollapsed;
-    render();
+    syncPeopleDisclosure(true);
+    syncSidebar();
   };
   return { renderNavigation, chooseFolder, openLibraryFolder };
 }
