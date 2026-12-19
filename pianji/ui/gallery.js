@@ -4,6 +4,7 @@ import {api} from './api.js';
 import {icon,decorateButton} from './icons.js';
 import {preview} from './previews.js';
 import {openViewer,setupViewer as attachViewer,fitViewer} from './viewer.js';
+import {syncThumbnailControl} from './sidebar-motion.js';
 export {openViewer,fitViewer};
 let inspectorHook=()=>{},folderHook=()=>{},observer,queue=[],active=0,revision=0,cards=new Map(),drawn=new Set(),beforeClick=null,filterTimer;
 export function onInspector(fn){inspectorHook=fn}
@@ -102,6 +103,7 @@ export function setThumbnailSize(value){
   $('#gallery').dispatchEvent(new Event('layoutchange'));
   state.thumbSize=Math.max(80,Math.min(720,Number(value)||240));
   $('#thumb-size').value=state.thumbSize;$('#gallery').style.setProperty('--thumb-size',state.thumbSize+'px');
+  syncThumbnailControl(state.thumbSize);
   clearTimeout(setThumbnailSize.timer);setThumbnailSize.timer=setTimeout(()=>api('save_settings',{thumbnail_size:state.thumbSize}).catch(error),500);
 }
 export function setupViewer(){

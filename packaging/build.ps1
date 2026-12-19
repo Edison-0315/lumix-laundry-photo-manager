@@ -1,4 +1,4 @@
-param([string]$Python = 'python', [string]$Version = '0.9')
+param([string]$Python = 'python', [string]$Version = '0.10')
 $ErrorActionPreference = 'Stop'
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $OutputsRoot = Split-Path -Parent $ProjectRoot
