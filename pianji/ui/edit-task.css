@@ -1,0 +1,147 @@
+.edit-task-status {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  margin: 0 20px 12px;
+  padding: 15px 16px 14px;
+  border: 1px solid #ffffff24;
+  border-radius: 14px;
+  background: #292b33d9;
+  backdrop-filter: blur(18px);
+  box-shadow: inset 0 1px #ffffff12, 0 8px 24px #0003;
+}
+
+.edit-task-copy {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.edit-task-kicker {
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.edit-task-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.edit-task-target {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.edit-task-guide {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.edit-task-step {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 7px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: var(--muted);
+}
+
+.edit-task-step-number {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  color: inherit;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.edit-task-step-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.edit-task-step-copy strong {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.edit-task-step-copy span {
+  overflow: visible;
+  font-size: 11px;
+  line-height: 1.45;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.edit-task-step.current {
+  border-color: #e9bb706b;
+  background: #e9bb7014;
+  color: #f1cf91;
+}
+
+.edit-task-step.current .edit-task-step-number {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #282115;
+}
+
+.edit-task-step.done .edit-task-step-number {
+  border-color: #a5ceb78c;
+  background: #a5ceb71f;
+  color: var(--green);
+}
+
+.edit-task-actions {
+  align-self: start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-start;
+}
+
+.edit-task-actions button {
+  min-height: 34px;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.edit-candidate {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+@media (max-width: 1150px) {
+  .edit-task-status { grid-template-columns: 1fr; }
+  .edit-task-actions { justify-content: flex-start; }
+}
+
+@media (max-width: 760px) {
+  .edit-task-guide { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .edit-task-status {
+    border-color: var(--text);
+    background: var(--panel);
+    backdrop-filter: none;
+  }
+}

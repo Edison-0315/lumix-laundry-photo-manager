@@ -1,4 +1,6 @@
 from pathlib import Path
+import os
+import time
 from PIL import Image
 from pianji.bridge import Bridge
 from test_jobs import wait
@@ -117,3 +119,146 @@ def test_library_preview_readers_still_run_in_parallel(tmp_path,monkeypatch):
     monkeypatch.setattr(previews,'decode',concurrent_decode)
     with ThreadPoolExecutor(max_workers=2) as pool:results=list(pool.map(lambda p:bridge.get_preview(p['id']),bridge._lib.catalog.photos()))
     assert all(r['ok'] and r['data']['url'] for r in results);bridge._close()
+
+
+def test_start_edit_task_cancel_keeps_photo_unmoved(tmp_path):
+    from pianji.discovery import scan_source
+
+    source = tmp_path / "source"
+    source.mkdir()
+    Image.new("RGB", (20, 20)).save(source / "a.jpg")
+    executable = tmp_path / "Photoshop.exe"
+    executable.write_bytes(b"launcher")
+    bridge = Bridge(tmp_path / "config", dialog=lambda kind: None)
+    bridge._lib = __import__("pianji.library", fromlist=["Library"]).Library(
+        tmp_path / "library"
+    )
+    bridge._lib.import_groups(scan_source(source), "event")
+    bridge._settings["photoshop"] = str(executable)
+    photo = bridge._lib.catalog.photos()[0]
+    try:
+        assert bridge.start_edit_task(photo["id"], {}) == {"ok": True, "data": None}
+        assert not bridge._lib.catalog.photo(photo["id"])["edited"]
+    finally:
+        bridge._close()
+
+
+def test_bridge_starts_and_finishes_edit_task(tmp_path, monkeypatch):
+    from pianji.discovery import scan_source
+
+    source = tmp_path / "source"
+    output = tmp_path / "output"
+    source.mkdir()
+    output.mkdir()
+    Image.new("RGB", (20, 20)).save(source / "a.jpg")
+    executable = tmp_path / "Photoshop.exe"
+    executable.write_bytes(b"launcher")
+    calls = []
+    monkeypatch.setattr(
+        "pianji.bridge.open_in_photoshop",
+        lambda lib, photo_id, format, executable, **kwargs: calls.append(
+            (photo_id, format, executable)
+        )
+        or {"requested": True},
+    )
+    bridge = Bridge(
+        tmp_path / "config",
+        dialog=lambda kind: str(output) if kind == "export_folder" else None,
+    )
+    bridge._lib = __import__("pianji.library", fromlist=["Library"]).Library(
+        tmp_path / "library"
+    )
+    bridge._lib.import_groups(scan_source(source), "event")
+    bridge._settings["photoshop"] = str(executable)
+    photo = bridge._lib.catalog.photos()[0]
+    try:
+        started = bridge.start_edit_task(photo["id"], {"stage": "pending"})
+        current = bridge.get_edit_task()
+        finished = bridge.finish_edit_task()
+
+        assert started["ok"] and started["data"]["state"] == "watching"
+        assert calls == [(photo["id"], "auto", str(executable))]
+        assert current["data"]["photo_id"] == photo["id"]
+        assert finished["data"]["state"] == "finished"
+        assert bridge.get_edit_task()["data"] is None
+    finally:
+        bridge._close()
+
+
+def test_bridge_watcher_collects_new_export_and_opens_managed_locations(
+    tmp_path, monkeypatch
+):
+    from pianji.discovery import scan_source
+
+    source = tmp_path / "source"
+    output = tmp_path / "output"
+    source.mkdir()
+    output.mkdir()
+    Image.new("RGB", (20, 20)).save(source / "a.jpg")
+    executable = tmp_path / "Photoshop.exe"
+    executable.write_bytes(b"launcher")
+    opened = []
+    monkeypatch.setattr(
+        "pianji.bridge.open_in_photoshop",
+        lambda *args, **kwargs: {"requested": True},
+    )
+    monkeypatch.setattr("pianji.bridge.os.startfile", lambda path: opened.append(path))
+    bridge = Bridge(
+        tmp_path / "config",
+        dialog=lambda kind: str(output) if kind == "export_folder" else None,
+    )
+    bridge._lib = __import__("pianji.library", fromlist=["Library"]).Library(
+        tmp_path / "library"
+    )
+    bridge._lib.import_groups(scan_source(source), "event")
+    bridge._settings["photoshop"] = str(executable)
+    photo = bridge._lib.catalog.photos()[0]
+    try:
+        assert bridge.start_edit_task(photo["id"], {})["ok"]
+        export = output / "finished.jpg"
+        Image.new("RGB", (20, 20), "blue").save(export)
+        future = time.time() + 2
+        os.utime(export, (future, future))
+        deadline = time.monotonic() + 5
+        while bridge.get_edit_task()["data"] and time.monotonic() < deadline:
+            time.sleep(0.1)
+
+        assert bridge.get_edit_task()["data"] is None
+        assert bridge.open_photo_location(photo["id"], "original") == {
+            "ok": True,
+            "data": True,
+        }
+        assert bridge.open_photo_location(photo["id"], "edited") == {
+            "ok": True,
+            "data": True,
+        }
+        assert bridge.open_export_folder(photo["id"]) == {"ok": True, "data": True}
+        assert len(opened) == 3
+        assert all(Path(path).is_relative_to(bridge._lib.root) for path in opened)
+    finally:
+        bridge._close()
+
+
+def test_switching_library_keeps_task_persistent_and_stops_its_watcher(tmp_path):
+    from pianji.discovery import scan_source
+    from pianji.services import edit_tasks
+    bridge = Bridge(tmp_path / 'config')
+    source = tmp_path / 'source'; source.mkdir()
+    Image.new('RGB', (20,20)).save(source / 'a.jpg')
+    output = tmp_path / 'output'; output.mkdir()
+    first_root = tmp_path / 'first'
+    try:
+        bridge._switch_library(first_root)
+        bridge._lib.import_groups(scan_source(source), 'event')
+        photo = bridge._lib.catalog.photos()[0]
+        edit_tasks.start_edit_task(bridge._lib, photo['id'], output, {})
+        bridge._start_edit_task_polling()
+        old_poll = bridge._edit_poll_task_id
+        bridge._switch_library(tmp_path / 'second')
+        assert bridge.get_edit_task()['data'] is None
+        assert bridge._jobs.get_task(old_poll)['status'] == 'cancelled'
+        bridge._switch_library(first_root)
+        assert bridge.get_edit_task()['data']['photo_id'] == photo['id']
+        assert bridge._edit_poll_task_id != old_poll
+    finally:
+        bridge._close()

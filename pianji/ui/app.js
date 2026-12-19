@@ -7,22 +7,25 @@ import { createTaskController } from "./features/tasks.js";
 import { createInspector } from "./features/inspector.js";
 import { createSidebar } from "./features/sidebar.js";
 import { setupWorkspace } from "./features/workspace.js";
+import { createEditTaskController } from "./features/edit-task.js";
 
 setupChrome();
 const tasks = createTaskController({
   refresh,
   renderInspector: () => renderInspector(),
 });
-const renderInspector = createInspector({ refresh, start: tasks.start });
+const editTasks = createEditTaskController({refresh, render: () => render()});
+const renderInspector = createInspector({ refresh, start: tasks.start, editTasks });
 const sidebar = createSidebar({
   refresh,
   render: () => render(),
   start: tasks.start,
 });
-const render = setupWorkspace({ refresh, renderInspector, ...tasks, sidebar });
+const render = setupWorkspace({ refresh, renderInspector, ...tasks, sidebar, editTasks });
 
 async function refresh(options = null) {
   state.settings = await api("get_settings");
+  await editTasks.syncLibrary();
   if (state.settings.library_available) {
     state.activities = await api("list_activities");
     if (!state.activities.some((a) => a.id === state.activity))
@@ -53,6 +56,7 @@ async function refresh(options = null) {
   }
   const draw = () => {
     render();
+    editTasks.renderStatus();
     if (options?.scroll !== undefined) $("#gallery").scrollTop = options.scroll;
   };
   if (options?.folderReturn)
@@ -65,5 +69,6 @@ ready()
     state.thumbSize = state.settings.thumbnail_size || 240;
     $("#thumb-size").value = state.thumbSize;
     await refresh();
+    await editTasks.initialise();
   })
   .catch(error);

@@ -7,9 +7,16 @@ from .domain import TaskSnapshot,uid
 class JobManager:
     def __init__(self):
         self._executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='pianji-work')
-        self._tasks={}; self._events={}; self._lock=threading.RLock()
+        self._background_executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='pianji-watch')
+        self._tasks={}; self._events={}; self._futures={}; self._lock=threading.RLock()
 
     def submit(self,kind,fn):
+        return self._submit(self._executor,kind,fn)
+
+    def submit_background(self,kind,fn):
+        return self._submit(self._background_executor,kind,fn)
+
+    def _submit(self,executor,kind,fn):
         ident=uid(); event=threading.Event()
         with self._lock: self._tasks[ident]=TaskSnapshot(ident,message=kind); self._events[ident]=event
         def progress(done,total,message):
@@ -31,7 +38,7 @@ class JobManager:
                 logging.exception('Background task failed: %s',kind)
                 with self._lock:
                     s=self._tasks[ident]; s.status='failed'; s.errors=[{'message':str(e)}]; s.message=str(e)
-        self._executor.submit(run)
+        self._futures[ident]=executor.submit(run)
         return ident
 
     def get_task(self,ident):
@@ -49,3 +56,7 @@ class JobManager:
     def close(self):
         for event in self._events.values(): event.set()
         self._executor.shutdown(wait=True,cancel_futures=False)
+        self._background_executor.shutdown(wait=True,cancel_futures=False)
+
+    def wait_task(self, ident):
+        self._futures[ident].result()

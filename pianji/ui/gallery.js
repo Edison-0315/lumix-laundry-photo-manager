@@ -22,6 +22,7 @@ export function syncSelection(){
   if(libraryFolderMode()){const folders=libraryFolders(),chosen=choices(folderScope());$('#select-all').textContent=folders.length&&folders.every(p=>chosen.has(p.key))?'取消全选':'全选'}
   else if(state.view==='sd'&&childFolders().length){const folders=childFolders();$('#select-all').textContent=folders.every(key=>choices(folderScope()).has(key))&&rows.every(p=>set.has(p.id))?'取消全选':'全选'}
   const picked=rows.filter(p=>set.has(p.id)),exportView=state.view==='library'&&state.stage==='exports';
+  const begin=$('#start-edit');if(begin){begin.hidden=state.view!=='library'||state.stage!=='pending'||picked.length!==1||picked[0].edited;begin.disabled=state.busy||Boolean(state.editTask)}
   $('#assign').disabled=!picked.length||state.busy;
   $('#more-actions').disabled=!picked.length||state.busy;$('#trash').disabled=!state.settings.library_available||state.busy;
   $('#mark-edited').hidden=exportView;$('#mark-pending').hidden=exportView;$('#mark-finished').hidden=exportView;
@@ -90,6 +91,7 @@ export function renderGallery(){
     const kinds=new Set(assets(p).map(a=>a.kind));const badge=el('span','badge',kinds.has('raw')?(kinds.has('jpeg')?'JPEG + RAW':'RAW'):'JPEG');
     const meta=el('div','meta');meta.append(el('span','',p.captured_at?.slice(0,10)||'日期未知'),el('span',p.missing?'warning':p.edited?'success':'',p.missing?'文件缺失':state.view==='sd'?'':p.primary_export_id?'有成片':p.edited?'已修':'待修'));
     card.append(picture,badge,pick,el('div','name',p.stem),meta);grid.append(card);
+    if(state.view==='library'&&p.edited){const count=assets(p).filter(a=>a.kind==='export').length;const tags=[count?'已完成成片':'待收取成片',kinds.has('xmp')?'有 XMP':'',kinds.has('work')?'有工程':'',count>1?count+' 个成片版本':''].filter(Boolean);const status=el('div','edit-photo-status',tags.join(' · '));status.title=status.textContent;card.append(status)}
     card.setAttribute('aria-selected','false');cards.set(p.id,card);
   }
   observer=new IntersectionObserver(entries=>{

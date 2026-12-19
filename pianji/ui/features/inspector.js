@@ -15,7 +15,7 @@ import { openViewer, updatePhotoThumbnail } from "../gallery.js";
 import { setSidebarScene } from "../sidebar-motion.js";
 import { confirmAction } from "../core/modal.js";
 
-export function createInspector({ refresh, start }) {
+export function createInspector({ refresh, start, editTasks }) {
   let inspectorRevision = 0;
   const safe =
     (fn) =>
@@ -137,6 +137,11 @@ export function createInspector({ refresh, start }) {
           "待分类",
       );
       add("修图阶段", p.edited ? "已修原片" : "选出原片");
+      if (p.edited) {
+        const kinds = new Set(assets(p).map(a => a.kind));
+        const count = assets(p).filter(a => a.kind === 'export').length;
+        add('修图状态', [count ? '已完成成片' : '待收取成片', kinds.has('xmp') ? '有 XMP' : '', kinds.has('work') ? '有工程' : '', count > 1 ? count + ' 个成片版本' : ''].filter(Boolean).join(' · '));
+      }
       if (p.opened_at)
         add("PS请求", p.opened_at.slice(0, 16).replace("T", " "));
     }
@@ -150,6 +155,19 @@ export function createInspector({ refresh, start }) {
         ),
       );
     if (state.view === "library") {
+      if (editTasks && window.pywebview?.api?.get_edit_task) {
+        const active = state.editTask?.photo_id === p.id;
+        const repair = button(active ? '继续修图' : p.edited ? '再次修图' : '开始修图', safe(() => active ? editTasks.continueEditing() : editTasks.startAgain(p)), 'primary wide');
+        repair.disabled = state.busy || Boolean(state.editTask && !active) || p.missing;
+        box.append(el('h3', '', '修图与收取'), repair, el('p', 'small muted', '开始后归入已修原片；导出至指定目录，应用自动收取成片。'));
+        if (active) box.append(button('结束本次修图', () => editTasks.finish(), 'wide'));
+        box.append(button('打开原片位置', safe(() => api('open_photo_location', p.id, 'original')), 'outline wide'));
+        if (p.edited) box.append(button('打开已修原片位置', safe(() => api('open_photo_location', p.id, 'edited')), 'wide'));
+        if (p.primary_export_id) {
+          box.append(button('预览成片', () => openViewer(p.id, thumb, true), 'wide'));
+        }
+        box.append(el('div', 'divider'));
+      }
       if (state.stage !== "exports") {
         box.append(el("h3", "", "Photoshop"));
         const options = el("div", "format-options");
@@ -174,13 +192,13 @@ export function createInspector({ refresh, start }) {
           safe(async () => {
             await api("open_photoshop", p.id, state.psFormat);
             invalidateLibraryPreviews();
-            toast("已请求Photoshop打开；修完后请手动标记");
+            toast("已请求 Photoshop 打开");
             await refresh();
           }),
           "primary wide",
         );
         ps.disabled = state.busy;
-        box.append(ps, el("p", "small muted", "打开不会自动标记已修。"));
+        box.append(ps, el("p", "small muted", "仅打开文件；使用上方“开始修图”可自动管理阶段与导出。"));
       }
       box.append(el("div", "divider"), el("h3", "", "关联成片"));
       box.append(

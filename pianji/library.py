@@ -45,10 +45,12 @@ class Library:
         if person["activity_id"] != activity_id:
             raise ValueError("不能将照片放入其他活动的人物")
         base = self.root / activity["folder"] / (person_folder or person["folder"])
+        if kind == "export":
+            return base / "成片"
+        if kind == "work":
+            return base / "已修原片" / "工程"
         return (
-            base / "成片"
-            if kind == "export"
-            else base
+            base
             / ("已修原片" if edited else "选出原片")
             / ("JPEG" if kind == "jpeg" else "RAW")
         )
@@ -172,7 +174,7 @@ class Library:
             },
         )
 
-    def _fresh_assets(self, photo, allow_missing=False):
+    def _discover_sidecars(self, photo):
         assets = [dict(a) for a in photo["assets"]]
         known = {str(Path(a["path"]).resolve()).casefold() for a in assets}
         for raw in [a for a in assets if a["kind"] == "raw"]:
@@ -183,7 +185,7 @@ class Library:
                 Path(str(path) + ".xmp"),
             ):
                 resolved = str(sidecar.resolve())
-                if sidecar.is_file() and resolved.casefold() not in known:
+                if not sidecar.is_symlink() and sidecar.is_file() and resolved.casefold() not in known:
                     inside(self.root, sidecar)
                     if self.catalog.rows(
                         "SELECT id FROM assets WHERE path=?", (resolved,)
@@ -200,6 +202,10 @@ class Library:
                         }
                     )
                     known.add(resolved.casefold())
+        return assets
+
+    def _fresh_assets(self, photo, allow_missing=False):
+        assets = self._discover_sidecars(photo)
         for a in assets:
             inside(self.root, a["path"])
             if allow_missing and not Path(a["path"]).is_file():
@@ -207,6 +213,32 @@ class Library:
             else:
                 a["sha256"] = digest(a["path"])
         return assets
+
+    def sync_sidecars(self, photo_id):
+        """Register XMP files created next to managed RAW assets."""
+        with self.lock:
+            self._ready()
+            photo = self.catalog.photo(photo_id)
+            sidecars = [
+                asset
+                for asset in self._discover_sidecars(photo)
+                if asset.get("_new") and asset["kind"] == "xmp"
+            ]
+            if sidecars:
+                with self.catalog.connect() as db:
+                    for asset in sidecars:
+                        asset['sha256'] = digest(asset['path'])
+                        db.execute(
+                            "INSERT INTO assets VALUES(?,?,?,?,?)",
+                            (
+                                asset["id"],
+                                asset["photo_id"],
+                                asset["kind"],
+                                asset["path"],
+                                asset["sha256"],
+                            ),
+                        )
+            return sidecars
 
     @staticmethod
     def _asset_sql(asset, destination):
@@ -292,8 +324,11 @@ class Library:
     ):
         return activities.delete_activity(self, activity_id, cancel, progress)
 
-    def link_export(self, photo_id, file):
-        return exports.link_export(self, photo_id, file)
+    def link_export(self, photo_id, file, move_originals=True, extra_sql=None):
+        return exports.link_export(self, photo_id, file, move_originals, extra_sql)
+
+    def collect_work_file(self, photo_id, file):
+        return exports.collect_work_file(self, photo_id, file)
 
     def set_finished(
         self, ids, value, cancel=lambda: False, progress=lambda n, t, m: None
@@ -335,11 +370,14 @@ class Library:
     ):
         return people.delete_people(self, person_ids, cancel, progress)
 
-    def group(self, photo_id, prefer_export=False):
+    def group(self, photo_id, prefer_export=False, prefer_work=False):
         p = self.catalog.photo(photo_id)
         assets = p["assets"]
         if prefer_export and p["primary_export_id"]:
             assets = [a for a in assets if a["id"] == p["primary_export_id"]]
+        elif prefer_work:
+            work = [a for a in assets if a["kind"] == "work"]
+            assets = work[-1:] if work else [a for a in assets if a["kind"] != "export"]
         else:
             assets = [a for a in assets if a["kind"] != "export"]
         return PhotoGroup(

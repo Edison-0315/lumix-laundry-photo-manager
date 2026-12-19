@@ -5,6 +5,7 @@ import {
   basePhotos,
   visible,
   el,
+  button,
   resetLibrarySelection,
   libraryFolderMode,
   toast,
@@ -52,7 +53,11 @@ export function setupWorkspace({
   scanSource,
   cancel,
   sidebar,
+  editTasks,
 }) {
+  const begin = button('开始修图', () => editTasks.startForSelection().catch(error), 'primary');
+  begin.id = 'start-edit'; begin.hidden = true;
+  $('#library-actions').prepend(begin);
   const safe =
     (fn) =>
     (...args) =>
@@ -126,6 +131,7 @@ export function setupWorkspace({
       state.current = visible().find((p) => selected().has(p.id))?.id || null;
     renderGallery();
     renderInspector();
+    editTasks.renderStatus();
     decorateControls();
     syncChrome();
     $("#library-path").title = state.settings.library || "";

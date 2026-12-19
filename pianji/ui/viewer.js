@@ -5,7 +5,7 @@ import {spatialMotion} from './chrome-motion.js';
 
 let sequence=[],index=0,token=0,ready=false,pan=null,returnFocus=null,selectionChanged=false;
 let hooks={selection:()=>{},closed:()=>{}},motion;
-let entryRect=null,entryFromInspector=false;
+let entryRect=null,entryFromInspector=false,forcedExport=false;
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 const active=()=>sequence[index];
 function sourceRect(id,origin=null){
@@ -60,7 +60,7 @@ async function loadPhoto(){
   setLoading(true,'正在读取大图…');syncControls();
   const valid=()=>request===token&&$('#viewer').open;
   try{
-    const result=await preview(photo,state.stage==='exports'&&state.view==='library'?'export':'preview',state.view==='sd'?state.scanId:null);
+    const result=await preview(photo,(forcedExport||state.stage==='exports')&&state.view==='library'?'export':'preview',state.view==='sd'?state.scanId:null);
     if(!valid())return;
     if(!result.url)throw new Error(result.error||'无法预览这张照片');
     // Decode offscreen so an older image's load/error cannot mutate the new one.
@@ -73,7 +73,8 @@ async function loadPhoto(){
     entryRect=null;setLoading(false);syncControls();
   }catch(error){if(valid()){ready=false;setLoading(false,error.message||'无法预览这张照片');syncControls()}}
 }
-export function openViewer(id,origin=null){
+export function openViewer(id,origin=null,preferExport=false){
+  forcedExport=preferExport;
   if(!$('#viewer').open){
     // Native close dispatches an event later. Flush a previous filtered session
     // before replacing its state if the user reopens within that same task.

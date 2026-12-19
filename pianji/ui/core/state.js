@@ -23,6 +23,7 @@ export function createState() {
     busy: false,
     psFormat: "raw",
     lastOperation: null,
+    editTask: null,
   };
   state.browse = "folders";
   state.peopleCollapsed = false;

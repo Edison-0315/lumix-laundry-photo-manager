@@ -6,8 +6,9 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import logging
+import time
 from .domain import uid
-from .services import source, photo_reads
+from .services import source, photo_reads, edit_tasks
 from .library import Library
 from .previews import PreviewCache
 from .jobs import JobManager
@@ -57,6 +58,7 @@ class Bridge:
         self._library_parents = {}
         self._library_deletions = {}
         self._jobs = JobManager()
+        self._edit_poll_task_id = None
         self._previews = ThreadPoolExecutor(max_workers=2)
         self._cache = PreviewCache(self._config / "cache")
         self._lib = None
@@ -65,6 +67,7 @@ class Bridge:
             # Stored library comes only from a prior native folder selection.
             if Path(self._settings["library"]).is_dir():
                 self._lib = Library(self._settings["library"])
+                self._start_edit_task_polling()
 
     def _persist(self):
         temp = self._settings_file.with_suffix(".tmp")
@@ -82,7 +85,7 @@ class Bridge:
 
         dialog_type = (
             webview.FileDialog.FOLDER
-            if kind in ("source", "library", "library_parent")
+            if kind in ("source", "library", "library_parent", "export_folder")
             else webview.FileDialog.OPEN
         )
         types = (
@@ -106,6 +109,55 @@ class Bridge:
 
     def _submit(self, name, fn):
         return {"task_id": self._jobs.submit(name, fn)}
+
+    def _start_edit_task_polling(self):
+        if not self._lib or not edit_tasks.current_edit_task(self._lib):
+            return None
+        if self._edit_poll_task_id:
+            try:
+                if self._jobs.get_task(self._edit_poll_task_id)["status"] in (
+                    "queued",
+                    "running",
+                    "cancelling",
+                ):
+                    return self._edit_poll_task_id
+            except ValueError:
+                pass
+        stable_sizes = {}
+        library = self._lib
+
+        def watch(cancel, progress):
+            while not cancel():
+                result = edit_tasks.collect_edit_task(library, stable_sizes)
+                if not result or result.get("state") in ("completed", "finished"):
+                    return result
+                progress(
+                    0,
+                    0,
+                    {
+                        "watching": "等待 Photoshop 导出成片",
+                        "needs_confirmation": "有多个成片候选，等待选择",
+                        "error": result.get("error") or "等待导出文件可用",
+                    }.get(result.get("state"), "等待导出文件可用"),
+                )
+                for _ in range(4):
+                    if cancel():
+                        break
+                    time.sleep(0.25)
+            return {"cancelled": True}
+
+        self._edit_poll_task_id = self._jobs.submit_background("监视修图导出", watch)
+        return self._edit_poll_task_id
+
+    def _stop_edit_task_polling(self):
+        if not self._edit_poll_task_id:
+            return
+        try:
+            self._jobs.cancel_task(self._edit_poll_task_id)
+            self._jobs.wait_task(self._edit_poll_task_id)
+        except ValueError:
+            pass
+        self._edit_poll_task_id = None
 
     @api
     def choose_source(self):
@@ -144,7 +196,8 @@ class Bridge:
     def _check_switch(self):
         if any(
             s.status in ("running", "queued", "cancelling")
-            for s in self._jobs._tasks.values()
+            for ident, s in list(self._jobs._tasks.items())
+            if ident != self._edit_poll_task_id
         ):
             raise ValueError("请等待当前任务完成后切换照片库")
 
@@ -172,6 +225,7 @@ class Bridge:
         self._check_library_root(root)
         if not self._lib or self._lib.root != root:
             new_library = Library(root)
+            self._stop_edit_task_polling()
             if self._lib:
                 self._lib.close()
             self._lib = new_library
@@ -188,6 +242,7 @@ class Bridge:
         self._settings["library"] = str(root)
         self._settings["recent_libraries"] = recent
         self._persist()
+        self._start_edit_task_polling()
         return {"path": str(root), "recovery": self._lib.recovery}
 
     @api
@@ -508,6 +563,63 @@ class Bridge:
         return self._submit("关联成片", lambda c, p: lib.link_export(photo_id, path))
 
     @api
+    def start_edit_task(self, photo_id, return_context):
+        lib = self._library()
+        if edit_tasks.current_edit_task(lib):
+            raise ValueError('已有修图任务，请先继续或结束当前任务')
+        validate_executable(self._settings.get("photoshop", ""))
+        export_dir = self._pick("export_folder")
+        if not export_dir:
+            return None
+        task = edit_tasks.start_edit_task(lib, photo_id, export_dir, return_context)
+        try:
+            open_in_photoshop(
+                lib, photo_id, "auto", self._settings.get("photoshop", "")
+            )
+        except Exception as error:
+            task = edit_tasks.record_error(lib, str(error)) or task
+        else:
+            self._start_edit_task_polling()
+        return task
+
+    @api
+    def get_edit_task(self):
+        return edit_tasks.current_edit_task(self._library())
+
+    @api
+    def continue_edit_task(self):
+        lib = self._library()
+        task = edit_tasks.current_edit_task(lib)
+        if not task:
+            raise ValueError("当前没有进行中的修图任务")
+        self._stop_edit_task_polling()
+        try:
+            lib.sync_sidecars(task['photo_id'])
+            opened = open_in_photoshop(
+                lib,
+                task["photo_id"],
+                "auto",
+                self._settings.get("photoshop", ""),
+                prefer_work=True,
+            )
+        except Exception as error:
+            edit_tasks.record_error(lib, str(error))
+            raise
+        self._start_edit_task_polling()
+        return {"task": edit_tasks.current_edit_task(lib), "opened": opened}
+
+    @api
+    def finish_edit_task(self):
+        self._stop_edit_task_polling()
+        return edit_tasks.finish_edit_task(self._library())
+
+    @api
+    def confirm_edit_candidate(self, path):
+        result = edit_tasks.confirm_edit_candidate(self._library(), path)
+        self._stop_edit_task_polling()
+        return result
+
+    @api
     def set_export_cover(self, photo_id, asset_id):
         lib = self._library()
         with lib.lock:
@@ -533,14 +645,43 @@ class Bridge:
 
     @api
     def open_export_folder(self, photo_id):
+        return self._open_photo_location(photo_id, "export")
+
+    def _open_photo_location(self, photo_id, target):
         lib = self._library()
         p = lib.catalog.photo(photo_id)
-        asset = next(
-            (a for a in p["assets"] if a["id"] == p["primary_export_id"]), None
-        )
+        if target not in ("original", "edited", "export"):
+            raise ValueError("未知照片位置")
+        if target == "export":
+            asset = next(
+                (a for a in p["assets"] if a["id"] == p["primary_export_id"]), None
+            )
+            message = "此照片尚无可用成片"
+        elif target == "edited":
+            asset = next(
+                (a for a in reversed(p["assets"]) if a["kind"] == "work"), None
+            ) or next((a for a in p["assets"] if a["kind"] in ("raw", "jpeg")), None)
+            message = "此照片尚无可用已修原片"
+        else:
+            asset = next((a for a in p["assets"] if a["kind"] in ("raw", "jpeg")), None)
+            message = "此照片尚无可用原片"
         if not asset or not Path(asset["path"]).is_file():
-            raise ValueError("此照片尚无可用成片")
-        os.startfile(str(Path(asset["path"]).parent))
+            raise ValueError(message)
+        if target == 'edited' and not p['edited']:
+            raise ValueError(message)
+        os.startfile(str(inside(lib.root, asset['path']).parent))
+        return True
+
+    @api
+    def open_photo_location(self, photo_id, target):
+        return self._open_photo_location(photo_id, target)
+
+    @api
+    def open_edit_export_folder(self):
+        task = edit_tasks.current_edit_task(self._library())
+        if not task or not Path(task['export_dir']).is_dir():
+            raise ValueError('当前修图任务的导出目录不可用')
+        os.startfile(task['export_dir'])
         return True
 
     @api
@@ -626,6 +767,7 @@ class Bridge:
         return self._jobs.cancel_task(task_id)
 
     def _close(self):
+        self._stop_edit_task_polling()
         self._jobs.close()
         self._previews.shutdown(wait=True)
         if self._lib:

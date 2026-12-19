@@ -24,6 +24,18 @@ class Catalog:
             CREATE TABLE IF NOT EXISTS trashed_photos(photo_id TEXT PRIMARY KEY,payload TEXT NOT NULL,deleted_at TEXT DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS purges(photo_id TEXT PRIMARY KEY,payload TEXT NOT NULL,error TEXT);
             CREATE TABLE IF NOT EXISTS deleted_activities(activity_id TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS edit_task(
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                id TEXT UNIQUE NOT NULL,
+                photo_id TEXT NOT NULL,
+                export_dir TEXT NOT NULL,
+                started_at REAL NOT NULL,
+                state TEXT NOT NULL,
+                return_context TEXT NOT NULL,
+                seen_files TEXT NOT NULL,
+                candidates TEXT NOT NULL,
+                error TEXT
+            );
             INSERT OR IGNORE INTO import_members SELECT p.activity_id,a.kind,a.sha256,p.id FROM assets a JOIN photos p ON p.id=a.photo_id WHERE a.kind IN ('jpeg','raw');
             ''')
 

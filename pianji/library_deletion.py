@@ -81,6 +81,8 @@ def _snapshot(root):
 
 def inspect(bridge,path):
     bridge._check_switch();root=_root(bridge,path)
+    if bridge._lib and bridge._lib.root == root and bridge._lib.catalog.rows('SELECT id FROM edit_task'):
+        raise ValueError('请先结束当前修图任务，再删除照片库')
     with _lease(bridge,root):
         snapshot=_snapshot(root)
         with closing(sqlite3.connect((root/'.片集/catalog.sqlite3').as_uri()+'?mode=ro',uri=True)) as db:
@@ -95,6 +97,8 @@ def execute(bridge,token,name):
     bridge._check_switch();plan=bridge._library_deletions.get(token)
     if not plan or name!=plan['name']:raise ValueError('请输入照片库名称确认删除')
     root=_root(bridge,plan['path']);was_current=bool(bridge._lib and bridge._lib.root==root)
+    if was_current and bridge._lib.catalog.rows('SELECT id FROM edit_task'):
+        raise ValueError('请先结束当前修图任务，再删除照片库')
     with _lease(bridge,root) as current:
         if identity(root)!=plan['identity'] or identity(root/'.片集/catalog.sqlite3')!=plan['database_identity']:raise ValueError('照片库目录已被替换，请重新选择')
         if _snapshot(root)['fingerprint']!=plan['fingerprint']:raise ValueError('照片库内容已变化，请返回重新确认')

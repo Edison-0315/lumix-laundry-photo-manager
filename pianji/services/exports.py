@@ -6,11 +6,13 @@ from ..paths import inside
 from ..fileops import digest
 
 
-def link_export(library, photo_id, file):
+def link_export(library, photo_id, file, move_originals=True, extra_sql=None):
     with library.lock:
         library._ready()
         p = library.catalog.photo(photo_id)
         source = Path(file).resolve()
+        if not source.is_file():
+            raise ValueError("导出的图片文件不存在")
         if source.suffix.lower() not in (
             ".jpg",
             ".jpeg",
@@ -36,18 +38,26 @@ def link_export(library, photo_id, file):
         dst = library._destinations(
             [asset], p["activity_id"], p["person_id"], True, p["stem"]
         )[0]
-        originals = library._fresh_assets(p)
-        destinations = library._destinations(
-            originals, p["activity_id"], p["person_id"], True, p["stem"]
-        )
         changes = []
         sql = []
-        for a, d in zip(originals, destinations):
-            if str(Path(a["path"]).resolve()) != d:
-                changes.append(
-                    {"src": a["path"], "dst": d, "sha256": a["sha256"], "move": True}
-                )
-            sql.append(library._asset_sql(a, d))
+        if move_originals:
+            originals = library._fresh_assets(p)
+            destinations = library._destinations(
+                originals, p["activity_id"], p["person_id"], True, p["stem"]
+            )
+            for a, d in zip(originals, destinations):
+                if str(Path(a["path"]).resolve()) != d:
+                    changes.append(
+                        {
+                            "src": a["path"],
+                            "dst": d,
+                            "sha256": a["sha256"],
+                            "move": True,
+                        }
+                    )
+                sql.append(library._asset_sql(a, d))
+        elif not p["edited"]:
+            raise ValueError("请先开始修图，再收取成片")
         # A directly marked JPEG may be one of the originals being moved.
         # Copy it before relocating the originals, in the same journal.
         changes.insert(
@@ -63,8 +73,46 @@ def link_export(library, photo_id, file):
                 (ident, photo_id),
             ),
         ]
+        sql += extra_sql or []
         return library.journal.execute(
             "export", changes, sql, {"photo_id": photo_id, "export_id": ident}
+        )
+
+
+def collect_work_file(library, photo_id, file):
+    with library.lock:
+        library._ready()
+        photo = library.catalog.photo(photo_id)
+        if not photo["edited"]:
+            raise ValueError("请先开始修图，再收取工程文件")
+        source = Path(file).resolve()
+        if not source.is_file():
+            raise ValueError("工程文件不存在")
+        if source.suffix.lower() not in (".psd", ".psb", ".tif", ".tiff"):
+            raise ValueError("请选择 PSD、PSB、TIF 或 TIFF 工程文件")
+        sha = digest(source)
+        if any(a['kind'] == 'work' and a['sha256'] == sha for a in photo['assets']):
+            return None
+        asset = {
+            "id": uid(),
+            "photo_id": photo_id,
+            "kind": "work",
+            "path": str(source),
+            "sha256": sha,
+        }
+        destination = library._destinations(
+            [asset], photo["activity_id"], photo["person_id"], True, photo["stem"]
+        )[0]
+        return library.journal.execute(
+            "work",
+            [{"src": str(source), "dst": destination, "sha256": sha, "move": False}],
+            [
+                (
+                    "INSERT INTO assets VALUES(?,?,?,?,?)",
+                    (asset["id"], photo_id, "work", destination, sha),
+                )
+            ],
+            {"photo_id": photo_id, "work_id": asset["id"]},
         )
 
 
