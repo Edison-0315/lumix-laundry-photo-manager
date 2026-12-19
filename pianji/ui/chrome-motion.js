@@ -2,6 +2,7 @@ import {$,selected,state} from './store.js';
 import {attachGlass} from './glass.js';
 import {spring,reducedMotion} from './motion.js';
 import {setupSidebar,syncSidebar,syncSidebarDetails} from './sidebar-motion.js';
+import {choices,folderScope} from './choice-list.js';
 let indicator,slide,seen=false,input='pointer',lastWidth=0,lastView,viewAnimation,viewHost;
 export const spatialMotion=()=>input==='pointer'&&!reducedMotion();
 export function setupChrome(){
@@ -25,7 +26,7 @@ export function syncChrome(resize=false){
   if(!resize){syncViewTransition();syncSidebarDetails()}
   // A stage rail appearing/resizing must not snap an unrelated sidebar spring.
   syncSidebar();
-  $('footer').classList.toggle('has-selection',selected().size>0);
+  $('footer').classList.toggle('has-selection',selected().size+choices(folderScope()).size>0);
   const rail=$('#stage-tabs'),active=rail.querySelector('button.active');
   if(rail.hidden||!active||!active.offsetWidth){seen=false;return}
   const width=active.offsetWidth;
@@ -37,7 +38,7 @@ export function syncChrome(resize=false){
 function syncViewTransition(){
   const key=state.view==='sd'?'sd':state.libraryScope==='all'?'all-photos':state.libraryScope==='identities'?'identity-index':state.identityId?'identity:'+state.identityId:'library';
   if(lastView===key)return;
-  const first=lastView===undefined,whole=key==='all-photos'||lastView==='all-photos';lastView=key;
+  const first=lastView===undefined,top=value=>value==='sd'?'sd':value==='all-photos'?'all-photos':'library',whole=top(key)!==top(lastView);lastView=key;
   const gallery=whole?$('main'):$('#gallery'),running=viewAnimation?.playState==='running'&&viewHost===gallery;
   const presentation=running?getComputedStyle(gallery):null;
   const opacity=running?presentation.opacity:whole?.55:.78,transform=running?presentation.transform:whole?'translateY(10px) scale(.992)':'translateY(4px)';

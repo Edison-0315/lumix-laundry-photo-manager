@@ -13,7 +13,7 @@ const close=(focus=false)=>{
       outgoing.inert=true;outgoing.setAttribute('aria-hidden','true');outgoing.removeAttribute('role');
       outgoing.querySelectorAll('[role]').forEach(node=>node.removeAttribute('role'));
       outgoing.style.pointerEvents='none';outgoing.style.animation='none';
-      const exit=outgoing.animate([{opacity,transform},{opacity:0,transform:'scale(.97)'}],{duration:100,easing:'ease-in',fill:'forwards'});
+      const exit=outgoing.animate([{opacity,transform},{opacity:0,transform:'scale(.97)'}],{duration:120,easing:getComputedStyle(document.documentElement).getPropertyValue('--ease-fluid').trim(),fill:'forwards'});
       const remove=()=>{glass?.destroy();outgoing.remove()};exit.finished.then(remove,remove);
     }
   }

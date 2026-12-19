@@ -15,6 +15,7 @@ import { openViewer, updatePhotoThumbnail } from "../gallery.js";
 import { setSidebarScene } from "../sidebar-motion.js";
 import { confirmAction } from "../core/modal.js";
 import { photoIdentitiesSection } from './identities.js';
+import {feedbackChange} from '../feedback-motion.js';
 
 export function createInspector({ refresh, start, editTasks }) {
   let inspectorRevision = 0;
@@ -56,6 +57,7 @@ export function createInspector({ refresh, start, editTasks }) {
         el("small", "", "单击选择 · 双击查看大图\n拖动可批量选择"),
       );
       box.append(empty);
+      feedbackChange(box,'empty',{axis:'x'});
       return;
     }
     const thumb = el("div", "large-thumb"),
@@ -283,6 +285,7 @@ export function createInspector({ refresh, start, editTasks }) {
     details.append(el("summary", "muted small", "文件位置"));
     for (const a of assets(p)) details.append(el("p", "path", a.path));
     box.append(el("div", "divider"), details);
+    feedbackChange(box,state.view+':'+p.id+':'+state.stage,{axis:'x'});
     try {
       const result = await preview(
         p,

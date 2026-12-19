@@ -76,7 +76,7 @@ export function setupWorkspace({
     document
       .querySelectorAll("[data-view]")
       .forEach((b) =>
-        b.classList.toggle("active", b.dataset.view === state.view),
+        b.classList.toggle("active", b.dataset.view === state.view && !(b.dataset.view === 'library' && state.libraryScope === 'all')),
       );
     $("#title").textContent = isSD
       ? "选片"

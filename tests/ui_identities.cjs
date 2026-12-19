@@ -89,6 +89,9 @@ await check('identity context rename failure keeps draft and navigation has real
  await p.locator('[data-identity=i1]').click();await p.screenshot({path:artifact('identity-navigation-final-1440.png')});
 });
 await check('all photos clears only sidebar details and transitions the whole main workspace',async p=>{
+ // 0.14.3 also animates the initial library entry. Let that finish before
+ // measuring a fresh all-photos transition; fast reversals are checked below.
+ await p.waitForFunction(()=>getComputedStyle(document.querySelector('main')).opacity==='1');
  await p.evaluate(()=>{window.scopeFrames=[];document.querySelector('#all-photos').addEventListener('pointerdown',()=>{const start=performance.now();function sample(){const main=document.querySelector('main'),details=document.querySelector('#sidebar-details');scopeFrames.push({opacity:Number(getComputedStyle(main).opacity),transform:getComputedStyle(main).transform,height:details?.getBoundingClientRect().height??-1});if(performance.now()-start<650)requestAnimationFrame(sample)}requestAnimationFrame(sample)},{once:true})});
  await p.locator('#all-photos').click();await p.waitForFunction(()=>document.querySelectorAll('.photo').length===3);await p.waitForTimeout(360);
  assert.equal(await p.locator('#activities-section').isVisible(),false);assert.equal(await p.locator('#people-section').isVisible(),false);assert.equal(await p.locator('#source-section').isVisible(),false);

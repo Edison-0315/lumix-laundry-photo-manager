@@ -1,0 +1,55 @@
+/* 0.14.3: input changes state immediately; presentation can always reverse. */
+.sidebar nav #all-photos-section{position:relative;margin:0;padding:0;border:0}
+.sidebar nav #all-photos{position:relative;z-index:1;width:100%;justify-content:flex-start}
+.sidebar nav>.sidebar-selection{border-color:#ffffff2e;background:linear-gradient(125deg,#ffffff24,#ffffff0c 65%,#e6c18b12);box-shadow:inset 0 1px 0 #ffffff20,0 3px 9px #0002}
+.sidebar nav .nav>.ui-icon{transition:color var(--motion-fast) ease,opacity var(--motion-fast) ease}
+
+/* Scale only the image/art inside its stable card, never the hit rectangle. */
+.photo,.stack-card,.folder-card{transition:none}
+.photo.motion-visible,.stack-card.motion-visible,.folder-card.motion-visible{transition:background-color var(--motion-fast) ease,border-color var(--motion-fast) ease}
+.photo .picture,.stack-card .picture,.folder-card .folder-art{transform:scale(1);transform-origin:center;transition:none;border-radius:inherit}
+.motion-visible.photo .picture,.motion-visible.stack-card .picture,.motion-visible.folder-card .folder-art{transition:transform 180ms var(--ease-fluid)}
+.photo.checked .picture,.stack-card.checked .picture{transform:scale(.975)}
+.folder-card.checked .folder-art{transform:scale(.96)}
+.photo .pick{font-size:0;transition:none}
+.motion-visible.photo .pick{transition:background-color var(--motion-fast) ease,border-color var(--motion-fast) ease}
+.photo .pick::after{content:'✓';display:block;font-size:13px;line-height:1;opacity:0;transform:scale(.65) rotate(-12deg);transition:none}
+.motion-visible.photo .pick::after{transition:opacity var(--motion-fast) ease,transform 180ms var(--ease-fluid)}
+.photo.checked .pick::after{opacity:1;transform:scale(1) rotate(0deg)}
+main>footer{transition:border-color 180ms ease}
+main>footer>.lens-backdrop::after{transition:opacity 180ms ease;opacity:0}
+main>footer.has-selection>.lens-backdrop::after{opacity:1;background:linear-gradient(115deg,#e6c18b16,transparent 60%);border:1px solid #e6c18b24}
+
+/* Native focus, activation and close logic remain synchronous. */
+.context-menu{animation:none;opacity:1;transform:scale(1);transition:opacity 160ms ease,transform 180ms var(--ease-fluid)}
+@starting-style{.context-menu{opacity:0;transform:scale(.97)}}
+
+@supports (transition-behavior:allow-discrete){
+  #toast{opacity:1;transform:translateX(-50%) translateY(0) scale(1);transition:opacity 180ms ease,transform 180ms var(--ease-fluid),display 180ms allow-discrete}
+  #taskbar{opacity:1;transform:translateY(0) scale(1);transition:opacity 180ms ease,transform 180ms var(--ease-fluid),display 180ms allow-discrete}
+  .edit-task-status{opacity:1;transform:translateY(0);transition:opacity 180ms ease,transform 180ms var(--ease-fluid),display 180ms allow-discrete}
+  #toast[hidden]{opacity:0;transform:translateX(-50%) translateY(6px) scale(.98);pointer-events:none}
+  #taskbar[hidden]{opacity:0;transform:translateY(8px) scale(.98);pointer-events:none}
+  .edit-task-status[hidden]{opacity:0;transform:translateY(-4px);pointer-events:none}
+  @starting-style{
+    #toast:not([hidden]){opacity:0;transform:translateX(-50%) translateY(6px) scale(.98)}
+    #taskbar:not([hidden]){opacity:0;transform:translateY(8px) scale(.98)}
+    .edit-task-status:not([hidden]){opacity:0;transform:translateY(-4px)}
+  }
+}
+@supports (interpolate-size:allow-keywords){
+  .inspector details::details-content{interpolate-size:allow-keywords;block-size:0;opacity:0;overflow:clip;transition:block-size 180ms var(--ease-fluid),opacity 140ms ease,content-visibility 180ms allow-discrete}
+  .inspector details[open]::details-content{block-size:auto;opacity:1}
+}
+@media(hover:hover) and (pointer:fine){
+  .photo:not(.checked):hover,.folder-card:not(.checked):hover,.stack-card:not(.checked):hover{border-color:#ffffff48}
+}
+/* Retain existing system accessibility behavior; no new app setting. */
+@media(prefers-reduced-motion:reduce){
+  .photo .picture,.stack-card .picture,.folder-card .folder-art{transform:none!important}
+  .photo .pick::after{transform:none!important}
+}
+@media(forced-colors:active){
+  .sidebar nav>.sidebar-selection{background:Highlight;border-color:Highlight;box-shadow:none}
+  .photo.checked .pick::after{color:HighlightText}
+}

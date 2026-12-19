@@ -4,6 +4,7 @@ import {api} from './api.js';
 import {icon,decorateButton} from './icons.js';
 import {preview} from './previews.js';
 import {openViewer,setupViewer as attachViewer,fitViewer} from './viewer.js';
+import {feedbackChange,observeFeedbackCards} from './feedback-motion.js';
 export {setThumbnailSize} from './thumbnail-size.js';
 export {openViewer,fitViewer};
 let inspectorHook=()=>{},folderHook=()=>{},observer,queue=[],active=0,revision=0,cards=new Map(),drawn=new Set(),beforeClick=null,filterTimer;
@@ -119,7 +120,9 @@ export function renderGallery(){
     const bounds=grid.getBoundingClientRect();queue=queue.filter(item=>item.rev===revision&&item.node.isConnected).sort((a,b)=>Math.abs(a.node.getBoundingClientRect().top-bounds.top)-Math.abs(b.node.getBoundingClientRect().top-bounds.top));pump();
   },{root:grid,rootMargin:'200px'});
   for(const target of targets.keys())observer.observe(target);
+  observeFeedbackCards(grid);
   syncSelection();
+  feedbackChange(grid,JSON.stringify([state.activity,state.person,state.identityId,state.stage,state.date,state.format,state.onlySelected,state.ratingFilter,state.stackId,state.stackMode]),{scope:JSON.stringify([state.view,state.libraryScope,state.libraryScope==='all'?null:state.identityId,state.browse])});
 }
 export function setupViewer(options={}){
   attachViewer({...options,selection:()=>{syncSelection();inspectorHook()},closed:changed=>{if(changed&&state.onlySelected||state.ratingFilter!=='all')renderGallery();syncSelection();inspectorHook()}});

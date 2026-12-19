@@ -1,0 +1,83 @@
+"""Opt-in WebView2 motion smoke with an isolated synthetic library, no user files."""
+from pathlib import Path
+import json
+import os
+import sys
+import time
+import traceback
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from PIL import Image
+from pianji.bridge import Bridge
+from pianji.discovery import scan_source
+from pianji.window_motion import bind_window_motion
+import webview
+
+root = Path(sys.argv[1]).resolve()
+root.mkdir(parents=True, exist_ok=True)
+os.environ['LOCALAPPDATA'] = str(root)
+source = root / 'synthetic-source'
+source.mkdir(exist_ok=True)
+for i in range(4):
+    Image.new('RGB', (480, 320), (30 + i * 35, 80, 110)).save(source / f'motion-{i}.jpg')
+bridge = Bridge(root / 'Pianji')
+bridge._switch_library(root / 'library')
+bridge._lib.import_groups(scan_source(source), 'motion-smoke')
+window = webview.create_window('Motion smoke 0.14.3', str(Path('pianji/ui/index.html').resolve()), js_api=bridge, width=1440, height=960)
+bridge._window = window
+cleanup = bind_window_motion(window, bridge._close, bridge._confirm_review_close)
+result = {}
+
+
+def wait(script, timeout=20):
+    until = time.monotonic() + timeout
+    while time.monotonic() < until:
+        value = window.evaluate_js(script)
+        if value:
+            return value
+        time.sleep(.025)
+    raise TimeoutError(script)
+
+
+def run():
+    try:
+        wait("Boolean(document.querySelector('#activities [data-activity]'))")
+        time.sleep(.7)  # Let initial model/optical setup finish before interaction sampling.
+        result['reducedMotion'] = window.evaluate_js("matchMedia('(prefers-reduced-motion: reduce)').matches")
+        result['sharedTopNavigation'] = window.evaluate_js("document.querySelectorAll('.sidebar nav #all-photos').length===1")
+        window.evaluate_js("""
+            window.motionTrace=[];window.traceDone=false;const started=performance.now();
+            function tick(t){const lens=document.querySelector('.sidebar nav>.sidebar-selection');motionTrace.push({t:t-started,y:lens.getBoundingClientRect().y,opacity:+getComputedStyle(document.querySelector('main')).opacity});if(t-started<900)requestAnimationFrame(tick);else traceDone=true}requestAnimationFrame(tick);
+            document.querySelector('#all-photos').click();
+        """)
+        wait('window.traceDone')
+        result['navigationFrames'] = window.evaluate_js('motionTrace')
+        assert any(f['opacity'] < .98 for f in result['navigationFrames'])
+        if not result['reducedMotion']:
+            assert len({round(f['y'], 1) for f in result['navigationFrames']}) >= 5
+        wait("document.querySelectorAll('.photo').length===4")
+        time.sleep(.2)
+        window.evaluate_js("""
+            window.selectionTrace=[];window.selectionDone=false;const card=document.querySelector('.photo'),started=performance.now();
+            function tick(t){selectionTrace.push({t:t-started,transform:getComputedStyle(card.querySelector('.picture')).transform,checked:card.classList.contains('checked')});if(t-started<320)requestAnimationFrame(tick);else selectionDone=true}requestAnimationFrame(tick);card.click();
+        """)
+        wait('window.selectionDone')
+        result['selectionFrames'] = window.evaluate_js('selectionTrace')
+        assert all(f['checked'] for f in result['selectionFrames'])
+        if not result['reducedMotion']:
+            assert len({f['transform'] for f in result['selectionFrames']}) >= 3
+        result['pass'] = bool(result['sharedTopNavigation'])
+        assert result['pass']
+    except BaseException:
+        result['error'] = traceback.format_exc()
+    finally:
+        (root / 'result.json').write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')
+        window.destroy()
+
+
+try:
+    webview.start(run, gui='edgechromium', storage_path=str(root / 'webview'), private_mode=True)
+finally:
+    cleanup()
+print(json.dumps({k: v for k, v in result.items() if not k.endswith('Frames')}, ensure_ascii=False))
+sys.exit(0 if result.get('pass') and not result.get('error') else 1)
