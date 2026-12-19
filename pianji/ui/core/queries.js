@@ -8,7 +8,7 @@ export function createQueries(state) {
       ? state.sourcePhotos
       : state.photos.filter((p) =>
           (!state.identityId || p.identity_ids?.includes(state.identityId)) &&
-          (state.identityId || state.libraryScope === 'all'
+          (state.identityId || state.libraryScope === 'all' || state.libraryScope === 'identities'
             ? !state.activity || p.activity_id === state.activity
             : p.activity_id === state.activity));
   }
@@ -74,6 +74,11 @@ export function createQueries(state) {
   function libraryFolders() {
     if (!libraryFolderMode()) return [];
     const rows = visible(true);
+    if(state.libraryScope==='identities')return state.identities.map(identity=>{
+      const items=rows.filter(p=>p.identity_ids?.includes(identity.id));
+      const cover=items.find(p=>p.id===identity.cover_photo_id);
+      return {key:identity.id,label:identity.name,kind:'identity',identity:identity.id,count:items.length,examples:(cover?[cover,...items.filter(p=>p!==cover)]:items).slice(0,3)};
+    });
     if (state.person === "all")
       return state.people.map((p) => {
         const items = rows.filter((row) => row.person_id === p.id);

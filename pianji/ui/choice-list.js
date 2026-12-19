@@ -10,5 +10,5 @@ export function bindChoice(node,scope,key,open,change=()=>{}){
   node.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();open()}});
   return node;
 }
-export function folderScope(){return state.view==='sd'?'folders:sd:'+state.scanId+':'+state.sourceFolder:'folders:library:'+state.activity+':'+state.person+':'+state.stage}
+export function folderScope(){return state.view==='sd'?'folders:sd:'+state.scanId+':'+state.sourceFolder:state.libraryScope==='identities'?'folders:identities': 'folders:library:'+state.activity+':'+state.person+':'+state.stage}
 export function selectableFolderKeys(){const keys=libraryFolderMode()?libraryFolders().map(p=>p.key):state.view==='sd'?childFolders():[];return state.onlySelected?keys.filter(key=>choices(folderScope()).has(key)):keys}

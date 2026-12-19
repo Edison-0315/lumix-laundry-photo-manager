@@ -6,6 +6,7 @@ import {preview} from '../previews.js';
 import {icon} from '../icons.js';
 import {commandMenu} from '../context-menu.js';
 import {registerSidebarGroup} from '../sidebar-motion.js';
+import {choices,folderScope,syncChoices} from '../choice-list.js';
 
 const supported = () => typeof window.pywebview?.api?.list_identities === 'function';
 const safe = fn => () => Promise.resolve().then(fn).catch(error);
@@ -40,13 +41,22 @@ export function createIdentitiesController({refresh,render}) {
     }catch(e){if(ticket===revision&&isCurrent())state.identitiesError=e.message}
     finally{loading.remove();if(ticket===revision)state.identitiesLoading=false}
   }
-  async function openIdentity(id) {
+  async function openIdentity(id,returnFolder=null) {
     if(state.busy)return;
-    beginNavigation();remember();resetLibrarySelection();
+    beginNavigation();remember(returnFolder);resetLibrarySelection();
     state.libraryScope='activity';state.identityId=id;state.activity=null;state.person='all';state.stage='all';
     state.browse='photos';state.date='all';state.view='library';
+    // The index already owns the complete current catalog snapshot. Commit its
+    // folder navigation synchronously so ViewTransition captures the new grid.
+    if(returnFolder){state.people=[];render();requestAnimationFrame(revealActive);return}
     await refresh();
     requestAnimationFrame(revealActive);
+  }
+  async function openIndex(){
+    if(state.busy)return;
+    beginNavigation();remember();resetLibrarySelection();
+    state.view='library';state.libraryScope='identities';state.activity=null;state.identityId=null;state.person='all';state.browse='folders';state.stage='all';state.date='all';state.peopleCollapsed=false;
+    await refresh();
   }
   function create() {
     const m=modal('新建人物身份'),name=field(m.content,'全局人物名称');name.maxLength=200;
@@ -62,20 +72,26 @@ export function createIdentitiesController({refresh,render}) {
       await api('update_identity',id,name.value);await refresh();toast('人物名称已保存');
     });name.focus();name.select();
   }
-  function deleteIdentity(id) {
-    const identity=state.identities.find(i=>i.id===id);if(!identity||state.busy)return;
+  function deleteIdentity(ids) {
+    const rows=state.identities.filter(i=>ids.includes(i.id));if(!rows.length||state.busy)return;
     const library=state.settings.library;
-    confirmAction('删除跨活动人物',`删除“${identity.name}”的身份及关联元数据。照片文件、成片和活动人物目录都会保留。`,async()=>{
-      if(library!==state.settings.library)throw Error('照片库已切换，请重新打开人物菜单');
-      await api('delete_identity',id);await refresh();toast('跨活动人物已删除，照片已保留');
+    confirmAction('删除跨活动人物',`删除 ${rows.length} 个人物（${rows.map(i=>i.name).join('、')}）的身份及关联元数据。照片文件、成片和活动人物目录都会保留。`,async()=>{
+      const remaining=rows.filter(row=>state.identities.some(i=>i.id===row.id));let deleted=rows.length-remaining.length;
+      try{if(library!==state.settings.library)throw Error('照片库已切换，请重新打开人物菜单');for(const row of remaining){if(library!==state.settings.library)throw Error('照片库已切换，请重新打开人物菜单');await api('delete_identity',row.id);deleted++}}
+      catch(e){if(library===state.settings.library)await refresh();throw Error(`已删除 ${deleted} / ${rows.length} 个人物：${e.message}`)}
+      await refresh();toast('跨活动人物已删除，照片已保留');
     });
   }
   function contextMenu(event) {
-    const row=event.target.closest('[data-identity]');if(!row||!row.closest('#identities'))return;
-    event.preventDefault();const id=row.dataset.identity;
+    const row=event.target.closest('[data-identity]');if(!row||!row.closest('#identities')&&!row.classList.contains('identity-folder'))return;
+    event.preventDefault();let ids=[row.dataset.identity];
+    if(row.classList.contains('identity-folder')){
+      const chosen=choices(folderScope());if(!chosen.has(ids[0])){chosen.clear();chosen.add(ids[0]);syncChoices(folderScope())}
+      ids=[...chosen].filter(id=>state.identities.some(i=>i.id===id));
+    }
     commandMenu(event.clientX,event.clientY,'跨活动人物',[
-      {name:'重命名',icon:'edit',fn:()=>renameIdentity(id),disabled:state.busy},
-      {name:'删除…',icon:'trash',fn:()=>deleteIdentity(id),disabled:state.busy,danger:true},
+      {name:'重命名',icon:'edit',fn:()=>renameIdentity(ids[0]),disabled:state.busy||ids.length!==1},
+      {name:'删除…',icon:'trash',fn:()=>deleteIdentity(ids),disabled:state.busy||!ids.length,danger:true},
     ],{glass:true});
   }
   async function manage(initialId=state.identityId) {
@@ -117,16 +133,18 @@ export function createIdentitiesController({refresh,render}) {
   }
   function mount() {
     if($('#identities-section'))return;
-    const section=el('section');section.id='identities-section';
-    const head=el('div','section-head'),title=el('span','section-label','跨活动人物'),add=button('＋',create);add.setAttribute('aria-label','新建人物身份');add.id='new-identity';head.append(title,add);
+    const section=el('div');section.id='identities-section';
+    const head=el('div','identity-entry-row'),title=button('跨活动人物',safe(openIndex),'side-item'),add=button('＋',create);title.id='people-identities';title.prepend(icon('users'));add.setAttribute('aria-label','新建人物身份');add.id='new-identity';head.append(title,add);
     const list=el('div');list.id='identities';const manageButton=button('管理人物身份',()=>manage().catch(error),'muted small');manageButton.id='manage-identities';
-    section.append(head,list,manageButton);$('#people-section').after(section);
+    section.append(head,list,manageButton);$('#people-all').after(section);
     registerSidebarGroup(section);
     list.addEventListener('contextmenu',contextMenu);
-    list.addEventListener('keydown',event=>{
+    $('#gallery').addEventListener('contextmenu',contextMenu);
+    const keyboardMenu=event=>{
       if(event.key!=='ContextMenu'&&!(event.shiftKey&&event.key==='F10'))return;
+      if(!event.target.closest('[data-identity]'))return;
       const bounds=event.target.getBoundingClientRect();contextMenu({target:event.target,clientX:bounds.left,clientY:bounds.bottom,preventDefault:()=>event.preventDefault()});
-    });
+    };list.addEventListener('keydown',keyboardMenu);$('#gallery').addEventListener('keydown',keyboardMenu);
     const sizeObserver=new ResizeObserver(()=>requestAnimationFrame(revealActive));
     sizeObserver.observe(section.closest('.sidebar-navigation'));
     window.addEventListener('pagehide',()=>sizeObserver.disconnect(),{once:true});
@@ -135,6 +153,7 @@ export function createIdentitiesController({refresh,render}) {
   }
   function renderNavigation() {
     mount();const show=supported()&&state.settings.library_available&&state.view==='library';$('#identities-section').hidden=!show;
+    $('#people-identities').classList.toggle('active',state.libraryScope==='identities');
     const list=$('#identities');list.replaceChildren();
     for(const identity of state.identities){
       const active=state.libraryScope!=='all'&&state.identityId===identity.id;
@@ -149,6 +168,7 @@ export function createIdentitiesController({refresh,render}) {
     else if(!state.identities.length)list.append(el('p','small muted','关联活动人物或为合照添加身份，可在这里跨活动浏览。'));
     $('#new-identity').disabled=state.busy;$('#manage-identities').disabled=state.busy;
     const scope=$('#identity-scope');scope.hidden=!show||!state.identityId||state.libraryScope==='all';
+    if(state.libraryScope==='identities')$('#library-breadcrumbs').replaceChildren(el('span','','跨活动人物'),el('span','small muted','/ 人物文件夹'));
     if(!scope.hidden){
       const filter=$('#identity-activity-filter');filter.replaceChildren();
       for(const row of [{id:'',name:'全部活动'},...state.activities]){const option=el('option','',row.name);option.value=row.id;filter.append(option)}

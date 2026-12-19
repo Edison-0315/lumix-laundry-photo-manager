@@ -75,8 +75,8 @@ export function renderGallery(){
   if(libraryFolderMode())$('#photo-count').textContent=`${folders.filter(f=>!state.onlySelected||choices(folderScope()).has(f.key)).length} 个文件夹`;
   for(const folder of folders){
     if(state.onlySelected&&!choices(folderScope()).has(folder.key))continue;
-    const b=button('',()=>{},'folder-card '+(folder.kind==='person'?'person-folder':folder.kind==='stage'?'stage-folder':''));
-    if(folder.person)b.dataset.person=folder.person;if(folder.stage)b.dataset.stage=folder.stage;
+    const b=button('',()=>{},'folder-card '+(folder.kind==='person'?'person-folder':folder.kind==='stage'?'stage-folder':folder.kind==='identity'?'identity-folder':''));
+    if(folder.person)b.dataset.person=folder.person;if(folder.stage)b.dataset.stage=folder.stage;if(folder.identity)b.dataset.identity=folder.identity;
     const art=el('div','folder-art'),folderIcon=icon('folder');folderIcon.classList.add('folder-icon');art.append(folderIcon);
     if(folder.examples?.length){const samples=el('div','folder-samples');for(const photo of folder.examples){const slot=el('div','folder-sample');samples.append(slot);targets.set(slot,photo)}art.append(samples)}
     b.append(art,el('strong','',folder.label),el('span','small muted',folder.count===undefined?'双击进入':folder.count+' 张照片 · 双击进入'));

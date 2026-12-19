@@ -55,7 +55,7 @@ export function createSidebar({ refresh, render, start }) {
     beginNavigation();
     const layout = id === "all" ? "folders" : "photos";
     if (
-      state.identityId || state.person !== id ||
+      state.libraryScope !== 'activity' || state.identityId || state.person !== id ||
       state.view !== "library" ||
       state.browse !== layout ||
       state.stage !== "all"
@@ -138,6 +138,7 @@ export function createSidebar({ refresh, render, start }) {
     }
   }
   function sidebarMenu(e) {
+    if(e.defaultPrevented)return;
     const node = e.target.closest("[data-person],[data-activity]"),
       personArea = e.target.closest("#people-section");
     if (!node && !personArea && !e.target.closest("#activities-section"))
@@ -205,6 +206,7 @@ export function createSidebar({ refresh, render, start }) {
   }
   document.addEventListener("contextmenu", sidebarMenu);
   document.addEventListener("keydown", (e) => {
+    if(e.defaultPrevented)return;
     if (
       (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) &&
       e.target.closest("#people-section,#activities-section")
@@ -230,7 +232,7 @@ export function createSidebar({ refresh, render, start }) {
         return b;
       }),
     );
-    $("#people-all").classList.toggle("active", state.libraryScope !== 'all' && !state.identityId && state.person === "all");
+    $("#people-all").classList.toggle("active", state.libraryScope === 'activity' && !state.identityId && state.person === "all");
     $("#people-body").hidden = state.peopleCollapsed;
     $("#people-body").inert = state.peopleCollapsed;
     $("#people-collapse").setAttribute(

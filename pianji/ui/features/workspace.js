@@ -40,6 +40,7 @@ import {
 import { remember, goBack, beginNavigation } from "../navigation.js";
 import { decorateControls } from "../icons.js";
 import { syncChrome } from "../chrome-motion.js";
+import {prepareSidebarDetails} from '../sidebar-motion.js';
 import {
   enterWorkspaceFolder,
   stopWorkspaceTransition,
@@ -69,6 +70,7 @@ export function setupWorkspace({
         .then(() => fn(...args))
         .catch(error);
   function render() {
+    prepareSidebarDetails();
     stopWorkspaceTransition();
     const isSD = state.view === "sd";
     document
@@ -79,21 +81,23 @@ export function setupWorkspace({
     $("#title").textContent = isSD
       ? "选片"
       : state.libraryScope === 'all' ? '所有照片'
+      : state.libraryScope === 'identities' ? '跨活动人物'
       : state.identityId ? state.identities.find(i=>i.id===state.identityId)?.name || '人物身份'
       : state.activities.find((a) => a.id === state.activity)?.name || "照片库";
     $("#subtitle").textContent = isSD
       ? state.source?.path || "选择SD卡或照片文件夹，在这里查看和选片"
       : state.libraryScope === 'all' ? '当前照片库 · 按拍摄日期从新到旧'
+      : state.libraryScope === 'identities' ? '按人物集中查看不同活动的照片'
       : state.identityId ? '跨活动照片 · 保留原活动与目录' : "原片与成片关联管理 · 人物和修图阶段分别整理";
     $("#context").textContent = isSD
       ? "浏览来源 · 选择后导入"
       : "照片库 · " +
-        (state.libraryScope === 'all' ? '所有照片' : state.identityId ? state.identities.find(i=>i.id===state.identityId)?.name || '人物身份' : state.people.find((p) => p.id === state.person)?.name || "全部人物");
+        (state.libraryScope === 'all' ? '所有照片' : state.libraryScope==='identities'?'跨活动人物':state.identityId ? state.identities.find(i=>i.id===state.identityId)?.name || '人物身份' : state.people.find((p) => p.id === state.person)?.name || "全部人物");
     $("#choose-source").hidden = !isSD;
     $("#classify").hidden = isSD;
     $("#classify").disabled = !state.activity || state.busy;
     $("#source-read-label").hidden = !isSD;
-    $("#toggle-browse").hidden = isSD || state.libraryScope === 'all' || Boolean(state.identityId) || state.person !== "all";
+    $("#toggle-browse").hidden = isSD || state.libraryScope === 'all' || state.libraryScope === 'identities' || Boolean(state.identityId) || state.person !== "all";
     $("#toggle-browse").textContent =
       state.browse === "folders" ? "平铺照片" : "人物文件夹";
     $("#stage-tabs").hidden = isSD;
@@ -151,13 +155,15 @@ export function setupWorkspace({
     (b) =>
       (b.onclick = () => {
         beginNavigation();
-        if (state.view !== b.dataset.view) remember();
+        const leaveAll=b.dataset.view==='library'&&state.libraryScope==='all';
+        if (state.view !== b.dataset.view||leaveAll) remember();
+        if(leaveAll){resetLibrarySelection();state.libraryScope='activity';state.identityId=null;state.activity=state.activities[0]?.id||null;state.person='all';state.browse='folders';state.stage='all'}
         state.view = b.dataset.view;
         if(state.view==='sd')state.identityId=null;
         state.current = null;
         state.date = "all";
         state.onlySelected = false;
-        if(state.view==='library'&&state.libraryScope!=='all'&&!state.identityId&&!state.activity){
+        if(state.view==='library'&&(leaveAll||state.libraryScope!=='all'&&!state.identityId&&!state.activity)){
           state.activity=state.activities[0]?.id||null;
           safe(refresh)();
         }else render();
@@ -171,7 +177,7 @@ export function setupWorkspace({
           remember();
         resetLibrarySelection();
         state.stage = b.dataset.stage;
-        state.browse = "photos";
+        state.browse = state.libraryScope==='identities'?'folders':"photos";
         state.date = "all";
         state.onlySelected = false;
         render();
@@ -300,7 +306,7 @@ export function setupWorkspace({
   onFolder((folder, source) => {
     const identity = folderIdentity(source);
     return enterWorkspaceFolder(source, () =>
-      folder.kind === "source"
+      folder.kind === 'identity' ? identities.openIdentity(folder.identity,identity) : folder.kind === "source"
         ? sidebar.chooseFolder(folder.path, identity)
         : sidebar.openLibraryFolder(folder, identity),
     ).catch(error);

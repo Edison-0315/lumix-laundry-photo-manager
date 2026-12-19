@@ -22,4 +22,7 @@ const assert=require('node:assert/strict'),{pathToFileURL}=require('node:url'),p
  s.activity='b';assert.deepEqual(q.visible().map(p=>p.id),['new','unknown']);s.identityId='i';assert.deepEqual(q.visible().map(p=>p.id),['new']);
  s.identityId=null;s.activity=null;s.format='raw';assert.deepEqual(q.visible().map(p=>p.id),['old']);
  console.log('PASS aggregate scope sort, identity/activity/format and associated asset boundary');
+ s.libraryScope='identities';s.format='all';s.browse='folders';s.identities=[{id:'i',name:'跨活动模特',cover_photo_id:'new'}];
+ assert(q.libraryFolderMode());assert.deepEqual(q.libraryFolders().map(f=>[f.kind,f.identity,f.count,f.examples[0].id]),[['identity','i',1,'new']]);
+ console.log('PASS cross-activity identity folder scope and cover');
 })().catch(e=>{console.error(e);process.exitCode=1});

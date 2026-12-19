@@ -120,6 +120,8 @@ def test_filters_merge_with_settings_and_reject_invalid_input(tmp_path):
         assert not bridge.save_review_filters([{'id': 'bad', 'name': 'bad', 'ratingFilter': True}])['ok']
         aggregate = [{'id': 'all-library', 'name': '所有照片', 'libraryScope': 'all', 'activity': None}]
         assert data(bridge.save_review_filters(aggregate)) == aggregate
+        identities = [{'id': 'people-index', 'name': '跨活动人物', 'libraryScope': 'identities', 'activity': None}]
+        assert data(bridge.save_review_filters(identities)) == identities
         assert not bridge.save_review_filters([{'id': 'bad-scope', 'name': 'bad', 'libraryScope': 'sd'}])['ok']
     finally:
         bridge._close()

@@ -245,11 +245,11 @@ export function createCullingController({ refresh, render, renderInspector }) {
     remember();
     const library = state.settings.library, view = state.view, loadTicket = ++filterTicket;
     const missing = [];
-    state.libraryScope=filter.libraryScope==='all'?'all':'activity';
+    state.libraryScope=['all','identities'].includes(filter.libraryScope)?filter.libraryScope:'activity';
     if (filter.activity && !state.activities.some(a => a.id === filter.activity)) missing.push('活动');
     const identityValid=filter.identityId&&state.identities?.some(i=>i.id===filter.identityId);
-    state.activity = (identityValid||state.libraryScope==='all')&&filter.activity===null ? null : filter.activity && !missing.length ? filter.activity : state.activity;
-    if(state.libraryScope!=='all'&&!identityValid&&!state.activity)state.activity=state.activities[0]?.id||null;
+    state.activity = (identityValid||state.libraryScope!=='activity')&&filter.activity===null ? null : filter.activity && !missing.length ? filter.activity : state.activity;
+    if(state.libraryScope==='activity'&&!identityValid&&!state.activity)state.activity=state.activities[0]?.id||null;
     const targetActivity = state.activity;
     state.person = 'all'; state.stackId = null; state.onlySelected = false; state.current = null;
     for (const field of ['stage','date','format','ratingFilter','stackMode']) state[field] = filter[field] || ({stage:'all',date:'all',format:'all',ratingFilter:'all',stackMode:'flat'}[field]);
@@ -264,7 +264,7 @@ export function createCullingController({ refresh, render, renderInspector }) {
         if ((state.libraryScope==='all'?allPeople:people).some(p => p.id === filter.person)) state.person = filter.person;
         else missing.push('人物');
       }
-      state.browse = 'photos';
+      state.browse = state.libraryScope==='identities'?'folders':'photos';
     }
     if (filter.identityId && !state.identities?.some(i => i.id === filter.identityId)) missing.push('人物身份');
     state.identityId = filter.identityId && !missing.includes('人物身份') ? filter.identityId : null;

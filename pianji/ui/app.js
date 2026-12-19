@@ -56,7 +56,7 @@ async function refresh(options = null) {
     if (!isCurrent()) return;
     const identityMissing = identity && !state.identities.some(i => i.id === identity);
     const nextIdentity = identityMissing ? null : identity;
-    const nextActivity = libraryScope === 'all' ? (activities.some(a=>a.id===activity)?activity:null)
+    const nextActivity = libraryScope === 'identities' ? null : libraryScope === 'all' ? (activities.some(a=>a.id===activity)?activity:null)
       : nextIdentity && activity === null ? null
       : activities.some(a => a.id === activity) ? activity : activities[0]?.id || null;
     const people = nextActivity

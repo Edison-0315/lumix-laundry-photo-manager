@@ -1,8 +1,8 @@
 import {$,selected,state} from './store.js';
 import {attachGlass} from './glass.js';
 import {spring,reducedMotion} from './motion.js';
-import {setupSidebar,syncSidebar} from './sidebar-motion.js';
-let indicator,slide,seen=false,input='pointer',lastWidth=0,lastView,viewAnimation;
+import {setupSidebar,syncSidebar,syncSidebarDetails} from './sidebar-motion.js';
+let indicator,slide,seen=false,input='pointer',lastWidth=0,lastView,viewAnimation,viewHost;
 export const spatialMotion=()=>input==='pointer'&&!reducedMotion();
 export function setupChrome(){
   setupSidebar();
@@ -22,7 +22,7 @@ export function setupChrome(){
 }
 export function syncChrome(resize=false){
   if(!indicator)return;
-  syncViewTransition();
+  if(!resize){syncViewTransition();syncSidebarDetails()}
   // A stage rail appearing/resizing must not snap an unrelated sidebar spring.
   syncSidebar();
   $('footer').classList.toggle('has-selection',selected().size>0);
@@ -35,16 +35,17 @@ export function syncChrome(resize=false){
   seen=true;
 }
 function syncViewTransition(){
-  const key=state.view==='sd'?'sd':state.libraryScope==='all'?'all-photos':state.identityId?'identity:'+state.identityId:'library';
+  const key=state.view==='sd'?'sd':state.libraryScope==='all'?'all-photos':state.libraryScope==='identities'?'identity-index':state.identityId?'identity:'+state.identityId:'library';
   if(lastView===key)return;
-  const first=lastView===undefined;lastView=key;
-  const gallery=$('#gallery'),running=viewAnimation?.playState==='running';
+  const first=lastView===undefined,whole=key==='all-photos'||lastView==='all-photos';lastView=key;
+  const gallery=whole?$('main'):$('#gallery'),running=viewAnimation?.playState==='running'&&viewHost===gallery;
   const presentation=running?getComputedStyle(gallery):null;
-  const opacity=running?presentation.opacity:.78,transform=running?presentation.transform:'translateY(4px)';
+  const opacity=running?presentation.opacity:whole?.55:.78,transform=running?presentation.transform:whole?'translateY(10px) scale(.992)':'translateY(4px)';
   viewAnimation?.cancel();
-  if(first||reducedMotion()||input==='keyboard')return;
+  if(first||!whole&&(reducedMotion()||input==='keyboard'))return;
   const tokens=getComputedStyle(document.documentElement);
   viewAnimation=gallery.animate([{opacity,transform},{opacity:1,transform:'translateY(0)'}],{
-    duration:parseFloat(tokens.getPropertyValue('--motion-layer'))||200,easing:tokens.getPropertyValue('--ease-fluid').trim(),
+    duration:whole?300:parseFloat(tokens.getPropertyValue('--motion-layer'))||200,easing:tokens.getPropertyValue('--ease-fluid').trim(),
   });
+  viewHost=gallery;
 }

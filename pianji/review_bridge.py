@@ -75,7 +75,7 @@ class ReviewBridge:
             raise ValueError('保存筛选须为数组，最多 100 项')
         allowed = {'id','name','libraryScope','activity','person','identityId','stage','date','format','ratingFilter','stackMode'}
         choices = {'stage': {'all','pending','edited','exports'}, 'format': {'all','jpeg','raw'},
-                   'stackMode': {'flat','groups'}, 'libraryScope': {'activity','all'},
+                   'stackMode': {'flat','groups'}, 'libraryScope': {'activity','all','identities'},
                    'ratingFilter': {'all','unrated'} | {f'{prefix}:{n}' for prefix in ('exact','min') for n in range(1,6)}}
         seen = set()
         for item in filters:
