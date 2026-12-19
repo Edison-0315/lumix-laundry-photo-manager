@@ -27,10 +27,10 @@ const tasks = createTaskController({
 const editTasks = createEditTaskController({refresh, render: () => render(), inspect:()=>renderInspector(), closeCompare: () => compare.close()});
 const identities = createIdentitiesController({refresh, render: () => render()});
 const allPhotos = createAllPhotosController({refresh,render:()=>render()});
-const renderInspector = createInspector({ refresh, start: tasks.start, editTasks });
+const renderInspector = createInspector({ refresh, start: tasks.start, editTasks, compareVersions: (photo, opts) => compare.openVersions(photo, opts) });
 const culling = createCullingController({refresh, render: () => render(), renderInspector});
 onBeforeLibraryChange(culling.beforeLibraryChange);
-const compare = setupCompare({rate:culling.rate, selectionChanged:()=>{syncSelection();renderInspector()},closed:()=>render()});
+const compare = setupCompare({rate:culling.rate, refresh, selectionChanged:()=>{syncSelection();renderInspector()},closed:()=>render()});
 const sidebar = createSidebar({
   refresh,
   render: () => render(),

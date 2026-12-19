@@ -86,18 +86,34 @@ def _read_group(group, source, original):
             'original': False, 'error': '\n'.join(errors) or '没有可用于此读取方式的照片文件'}
 
 
-def get_compare_preview(library, scans, photo_id, scan_id=None, source='auto', original=False):
+def get_compare_preview(library, scans, photo_id, scan_id=None, source='auto', original=False, export_id=None):
     if source not in ('auto', 'jpeg', 'embedded', 'rendered', 'export'):
         raise ValueError('未知比较读取方式')
     if not isinstance(original, bool):
         raise ValueError('原始像素选项必须为布尔值')
     if scan_id:
+        if export_id:
+            raise ValueError('来源照片不包含成片版本')
         group = scans.get(scan_id, {}).get(photo_id)
         if group is None:
             raise ValueError('来源照片已失效，请重新扫描')
         return _read_group(group, source, original)
     with library.journal.access.read():
         library._ready()
+        if export_id:
+            from ..domain import FileAsset, PhotoGroup
+            photo = library.catalog.photo(photo_id)
+            target = next((a for a in photo['assets'] if a['id'] == export_id and a['kind'] == 'export'), None)
+            if target is None:
+                target = next((d for d in photo.get('detached_exports', []) if d['id'] == export_id), None)
+            if target is None:
+                raise ValueError('指定的成片版本不存在')
+            inside(library.root, target['path'])
+            group = PhotoGroup(
+                photo['id'], '', photo['stem'], photo['captured_at'],
+                [FileAsset(id=target['id'], photo_id=photo['id'], kind='export', path=target['path'], sha256=target.get('sha256') or '')],
+            )
+            return _read_group(group, 'auto', original)
         group = library.group(photo_id, prefer_export=source == 'export')
         for asset in group.files:
             inside(library.root, asset.path)

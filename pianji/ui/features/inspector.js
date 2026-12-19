@@ -20,7 +20,7 @@ import {feedbackChange} from '../feedback-motion.js';
 import {createExportVersions} from './export-versions.js';
 import {fileStatus} from './queue-controls.js';
 
-export function createInspector({ refresh, start, editTasks }) {
+export function createInspector({ refresh, start, editTasks, compareVersions } = {}) {
   let inspectorRevision = 0;
   const safe =
     (fn) =>
@@ -250,7 +250,7 @@ export function createInspector({ refresh, start, editTasks }) {
         state.editTask?.photo_id === p.id || Boolean(state.editTask?.queue?.remaining_ids?.includes(p.id));
       mark.title = assets(p).some(a => a.kind === 'jpeg') ? '只将当前查看照片的 JPEG 标记为成片' : 'RAW 原片需先修图导出，才能作为成片';
       box.append(mark);
-      box.append(createExportVersions(p,{refresh,start}));
+      box.append(createExportVersions(p,{refresh,start,compareVersions}));
       if (p.missing)
         box.append(
           button(

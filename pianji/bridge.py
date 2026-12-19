@@ -11,7 +11,7 @@ from .review_bridge import ReviewBridge
 from .pick_bridge import PickBridge
 from . import source_reviews
 from .domain import uid
-from .services import source, photo_reads, edit_tasks, compare_reads, queue_controls
+from .services import source, photo_reads, edit_tasks, compare_reads, queue_controls, eye_focus
 from .library import Library
 from .previews import PreviewCache
 from .jobs import JobManager
@@ -50,6 +50,7 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge, PickBridge):
         self._cache = PreviewCache(self._config / "cache")
         self._lib = None
         self._model_root = model_root or Path(__file__).resolve().parents[1] / "models"
+        self._eye_detector = None
         if self._settings.get("library"):
             # Stored library comes only from a prior native folder selection.
             if Path(self._settings["library"]).is_dir():
@@ -464,11 +465,21 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge, PickBridge):
         ).result()
 
     @api
-    def get_compare_preview(self, photo_id, scan_id=None, source="auto", original=False):
+    def get_compare_preview(self, photo_id, scan_id=None, source="auto", original=False, export_id=None):
         library = None if scan_id else self._library()
         return self._previews.submit(
             compare_reads.get_compare_preview,
-            library, self._scans, photo_id, scan_id, source, original,
+            library, self._scans, photo_id, scan_id, source, original, export_id,
+        ).result()
+
+    @api
+    def detect_photo_eyes(self, photo_id, scan_id=None, source="auto", export_id=None):
+        library = None if scan_id else self._library()
+        if self._eye_detector is None:
+            self._eye_detector = eye_focus.EyeDetector(self._model_root)
+        return self._previews.submit(
+            eye_focus.detect_photo_eyes,
+            library, self._scans, self._eye_detector, photo_id, scan_id, source, export_id,
         ).result()
 
     @api

@@ -59,3 +59,17 @@ class ExportWorkflowBridge:
     def trash_detached_export(self, photo_id, asset_id):
         library = self._library()
         return self._submit('保留版本移到回收站', lambda c, p: exports.trash_detached_export(library, photo_id, asset_id))
+
+    @api
+    def set_export_note(self, photo_id, asset_id, note=''):
+        library = self._library()
+        from . import catalog_export_versions
+        with library.lock:
+            library._ready()
+            return catalog_export_versions.set_note(library.catalog, photo_id, asset_id, note)
+
+    @api
+    def get_export_preview(self, photo_id, asset_id, kind='thumb'):
+        library = self._library()
+        from .services import photo_reads
+        return self._previews.submit(photo_reads.get_export_preview, library, self._cache, photo_id, asset_id, kind).result()

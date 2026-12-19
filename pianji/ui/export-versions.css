@@ -1,8 +1,22 @@
 /* Content stays clear on the existing inspector material; no nested optical layer. */
 .export-versions{display:grid;gap:8px;min-width:0}
+.export-compare-bar{display:flex;flex-wrap:wrap;gap:6px}
+.export-compare-bar button{flex:1 1 auto}
 .export-versions .export-version{margin:0;border:0;border-bottom:1px solid #ffffff12;background:transparent;border-radius:0;padding:10px 0}
 .export-versions .export-latest{padding:12px;border:1px solid #ffffff18;border-radius:10px;background:#ffffff04}
-.export-name{overflow-wrap:anywhere;font-weight:550}
+.export-version-head{display:flex;align-items:flex-start;gap:10px;min-width:0}
+.export-thumb{flex:0 0 56px;width:56px;height:42px;padding:0;border-radius:7px;border:1px solid #ffffff1a;background:#0d0f13;overflow:hidden;display:grid;place-items:center;font-size:10px;cursor:pointer;transition:border-color 140ms ease,transform 160ms var(--ease-fluid)}
+.export-thumb:hover:not(:disabled){border-color:#ffffff48;transform:scale(1.03)}
+.export-thumb:disabled{cursor:default;opacity:.85}
+.export-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.export-version-info{flex:1 1 auto;min-width:0;display:grid;gap:2px}
+.export-name{overflow-wrap:anywhere;font-weight:550;font-size:12.5px}
+.export-meta{font-size:11px;font-variant-numeric:tabular-nums;min-height:15px}
+.export-note-row{margin-top:6px}
+.export-note-input{width:100%;box-sizing:border-box;min-height:28px;padding:4px 8px;border-radius:7px;border:1px solid #ffffff16;background:#0e101580;color:var(--text);font-size:12px;transition:border-color 140ms ease,background-color 140ms ease}
+.export-note-input::placeholder{color:var(--muted);opacity:.72}
+.export-note-input:hover{border-color:#ffffff2e}
+.export-note-input:focus{outline:none;border-color:var(--accent);background:#12151ce6}
 .export-version-actions{display:flex;flex-wrap:wrap;gap:4px;margin-top:7px}
 .export-versions details{min-width:0}
 .export-versions summary{cursor:pointer;min-height:34px;align-content:center;border-radius:6px;padding:4px 2px;transition:color 120ms ease}
@@ -11,4 +25,4 @@
 .export-version-list{padding:0 2px 4px}
 .export-versions button.wide{margin-top:0}
 .export-versions .export-detached{margin-top:4px}
-@media(forced-colors:active){.export-versions .export-latest{border-color:CanvasText}}
+@media(forced-colors:active){.export-versions .export-latest,.export-thumb,.export-note-input{border-color:CanvasText}}

@@ -1,4 +1,4 @@
-import {state,$,selected,visible,current,button,el,error} from './store.js';
+import {state,$,selected,visible,current,assets,button,el,error} from './store.js';
 import {syncSelection,openViewer,renderGallery} from './gallery.js';
 import {reducedMotion} from './motion.js';
 import {attachGlass} from './glass.js';
@@ -56,6 +56,13 @@ export function setupContextMenu(actions,inspect){
         add('下一张修',()=>actions.enqueue(rows,'next',task),state.busy);
         add('追加到队尾',()=>actions.enqueue(rows,'tail',task),state.busy);
       }else if(actions.edit)add(rows.length>1?'按队列修图 ('+rows.length+')':'开始修图',()=>actions.edit(rows),state.busy||Boolean(task));
+      if(actions.compareVersions&&rows.length===1){
+        const linked=assets(rows[0]).filter(a=>a.kind==='export');
+        if(linked.length){
+          add('对比原片与成片',()=>actions.compareVersions(rows[0],{mode:'split'}),state.busy);
+          if(linked.length>=2)add('对比成片版本',()=>actions.compareVersions(rows[0],{mode:'side',versionsOnly:true}),state.busy);
+        }
+      }
       if(actions.lookup)add('编号查找',actions.lookup,state.busy);
       add('调整人物',()=>$('#assign').click(),state.busy);
       for(const [id,label]of [['mark-edited','标为已修'],['mark-pending','恢复待修'],['mark-finished','标为成片'],['unmark-finished','取消成片']]){

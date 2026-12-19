@@ -1,4 +1,4 @@
-import {state,$,selected,visible,error} from './store.js';
+import {state,$,selected,visible,error,toast} from './store.js';
 import {preview} from './previews.js';
 import {api} from './api.js';
 import {spring,reducedMotion} from './motion.js';
@@ -20,6 +20,7 @@ const active=()=>sequence[index];
 // Swapping the decoded bitmap therefore preserves presentation, target and velocity.
 let imageWidth=0,imageHeight=0,originalPixels=false,actualIntent=false,pixelToken=0,pixelPending=false,retryPixels=null,readContext=null;
 let readingOriginal=false,waitingOriginal=null;
+let eyeFaces=[],eyeIndex=0,eyePhotoKey='',eyeToken=0,eyeBusy=false;
 
 function sessionKind(){
   return !resultView&&(forcedExport||state.stage==='exports')&&state.view==='library'?'export':'preview';
@@ -136,9 +137,57 @@ function actualAnchor(clientX,clientY){
   const x=(clientX??r.left+r.width/2)-r.left-r.width/2,y=(clientY??r.top+r.height/2)-r.top-r.height/2;
   return {x,y,rx:clamp((x-value.x)/(imageWidth*value.scale),-.5,.5),ry:clamp((y-value.y)/(imageHeight*value.scale),-.5,.5)};
 }
+function resetEyeFocus(){
+  eyeToken++;eyeBusy=false;eyeFaces=[];eyeIndex=0;eyePhotoKey='';
+  const nextBtn=$('#viewer-eye-next');
+  if(nextBtn){nextBtn.hidden=true;nextBtn.textContent='下一人脸'}
+}
+function focusViewerFace(face){
+  if(!face?.focus||!ready)return;
+  const [fx,fy]=face.focus;
+  actualViewer({x:0,y:0,rx:clamp(fx-0.5,-0.5,0.5),ry:clamp(fy-0.5,-0.5,0.5),clamp:true},true);
+}
+async function eyeFocusViewer(){
+  const photo=active();
+  if(!photo||!ready||eyeBusy||!window.pywebview?.api?.detect_photo_eyes)return;
+  const kind=sessionKind(),scanId=sessionScanId(),key=sessionKey(photo.id,kind,scanId);
+  if(eyePhotoKey===key&&eyeFaces.length){
+    focusViewerFace(eyeFaces[eyeIndex]);
+    return;
+  }
+  const req=++eyeToken,photoToken=token,context=readContext;
+  eyeBusy=true;syncControls();
+  const valid=()=>req===eyeToken&&photoToken===token&&$('#viewer').open&&context===readContext;
+  try{
+    const res=await api('detect_photo_eyes',photo.id,scanId,kind==='export'?'export':'auto');
+    if(!valid())return;
+    eyeBusy=false;
+    const faces=res?.faces||[];
+    eyeFaces=faces;eyeIndex=0;eyePhotoKey=key;
+    if(!faces.length){
+      toast(res?.error?`无法定位眼部：${res.error}`:'未检测到人脸或眼部，可双击手动 100% 放大');
+      syncControls();return;
+    }
+    if(faces.length>1)toast(`检测到 ${faces.length} 张人脸，已对焦主人物眼部`);
+    focusViewerFace(faces[0]);
+    syncControls();
+  }catch(err){
+    if(valid()){eyeBusy=false;toast(err.message||'眼部定位失败');syncControls()}
+  }
+}
+function cycleViewerEye(){
+  if(!ready||eyeFaces.length<=1)return;
+  eyeIndex=(eyeIndex+1)%eyeFaces.length;
+  focusViewerFace(eyeFaces[eyeIndex]);
+  toast(`已切换到第 ${eyeIndex+1}/${eyeFaces.length} 张人脸眼部`);
+  syncControls();
+}
 async function actualViewer(anchor=actualAnchor(),showPreviewZoom=false){
   if(!ready||pixelPending)return;stopPan();actualIntent=true;preloadEpoch++;preloadQueue=[];
-  function zoomAtAnchor(scale){motion.to({scale,x:anchor.x-anchor.rx*imageWidth*scale,y:anchor.y-anchor.ry*imageHeight*scale})}
+  function zoomAtAnchor(scale){
+    const target={scale,x:anchor.x-anchor.rx*imageWidth*scale,y:anchor.y-anchor.ry*imageHeight*scale};
+    motion.to(anchor.clamp?constrain(target):target);
+  }
   if(originalPixels){zoomAtAnchor($('#viewer-image').naturalWidth/imageWidth);return}
   if(showPreviewZoom)zoomAtAnchor(fitScale()*1.6);
   const request=++pixelToken,photoToken=token,context=readContext;
@@ -199,6 +248,12 @@ function syncControls(){
   if(!shouldDisableSelect&&restoreSelectFocus){restoreSelectFocus=false;select.focus({preventScroll:true})}
   select.textContent=picked?'已选中':'选中照片';select.setAttribute('aria-pressed',String(picked));select.title=picked?'取消选择':'选中照片';
   for(const id of ['viewer-in','viewer-out','viewer-fit','viewer-actual'])$('#'+id).disabled=!ready;
+  const eyeBtn=$('#viewer-eye'),eyeNextBtn=$('#viewer-eye-next');
+  if(eyeBtn){eyeBtn.disabled=!ready||eyeBusy||!window.pywebview?.api?.detect_photo_eyes;eyeBtn.textContent=eyeBusy?'定位中…':'眼部对焦'}
+  if(eyeNextBtn){
+    eyeNextBtn.hidden=!ready||eyeFaces.length<=1;
+    if(eyeFaces.length>1)eyeNextBtn.textContent=`下一人脸 (${eyeIndex+1}/${eyeFaces.length})`;
+  }
   const rating=$('#viewer-rating');
   if(rating){
     const node=photo&&hooks.renderRating?.((state.view==='sd'?state.sourcePhotos:state.photos).find(p=>p.id===photo.id)||photo);
@@ -246,6 +301,7 @@ function commitDecodedPhoto(photo,entry,switching){
 async function loadPhoto({switching=false,revalidate=false}={}){
   const photo=active();if(!photo)return;
   pendingDoubleClick=null;
+  resetEyeFocus();
   clearSlowSwitchIndicator();
   preloadEpoch++;preloadQueue=[];
   cancelOriginal();stopPan();motion.stop();$('#viewer-image').getAnimations().forEach(animation=>animation.cancel());
@@ -375,6 +431,9 @@ export function setupViewer(callbacks){
   $('#viewer-select').onclick=toggle;$('#viewer-retry').onclick=()=>retryPixels?actualViewer(retryPixels):loadPhoto({revalidate:true});
   $('#viewer-in').onclick=()=>zoom(1.25);$('#viewer-out').onclick=()=>zoom(.8);$('#viewer-fit').onclick=()=>fitViewer();
   $('#viewer-actual').onclick=()=>actualViewer();
+  const eyeBtn=$('#viewer-eye'),eyeNextBtn=$('#viewer-eye-next');
+  if(eyeBtn)eyeBtn.onclick=()=>eyeFocusViewer();
+  if(eyeNextBtn)eyeNextBtn.onclick=()=>cycleViewerEye();
   $('#viewer-prev').onclick=()=>step(-1);$('#viewer-next').onclick=()=>step(1);
   $('#viewer-close').onclick=()=>dialog.close();
   dialog.addEventListener('close',()=>{
@@ -388,6 +447,7 @@ export function setupViewer(callbacks){
       image.animate([{transform:`translate(${value.x}px,${value.y}px) scale(${value.scale*factor})`,opacity:1},{transform:`translate(${target.x}px,${target.y}px) scale(${target.scale*factor})`,opacity:.1}],{duration:180,easing:'cubic-bezier(.23,1,.32,1)',fill:'forwards'});
     }
     clearSessionPreloads();
+    resetEyeFocus();
     entryRect=null;pendingDoubleClick=null;
     token++;cancelOriginal();readContext=null;stopPan();motion.stop();ready=false;setLoading(false);hooks.closed(selectionChanged);selectionChanged=false;
     if(resultView){resultView=null;returnFocus?.focus({preventScroll:true});return}

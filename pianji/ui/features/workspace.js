@@ -319,7 +319,11 @@ export function setupWorkspace({
     ).catch(error);
   });
   setupContextMenu(
-    { trash: () => deleteDialog(actionIds(), start), ...tools.menu },
+    {
+      trash: () => deleteDialog(actionIds(), start),
+      compareVersions: (photo, opts) => compare?.openVersions?.(photo, opts),
+      ...tools.menu,
+    },
     renderInspector,
   );
   return render;
