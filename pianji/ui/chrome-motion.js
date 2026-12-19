@@ -1,5 +1,5 @@
 import {$,selected,state} from './store.js';
-import {attachGlass} from './glass.js';
+import {attachGlass,prioritizeNavigation} from './glass.js';
 import {spring,reducedMotion} from './motion.js';
 import {setupSidebar,syncSidebar,syncSidebarDetails} from './sidebar-motion.js';
 import {choices,folderScope} from './choice-list.js';
@@ -47,9 +47,11 @@ function syncViewTransition(){
   if(lastView===key)return;
   const first=lastView===undefined,top=value=>value==='sd'?'sd':value==='all-photos'?'all-photos':'library',whole=top(key)!==top(lastView);lastView=key;
   const host=whole?$('#workspace-dissolve'):$('#gallery'),running=viewAnimation?.playState==='running'&&viewHost===host;
-  const presentation=running?getComputedStyle(host):null;
+  const live=running?getComputedStyle(host):null;
+  const presentation=live?{opacity:live.opacity,transform:live.transform}:null;
   viewAnimation?.cancel();
   if(first||!whole&&(reducedMotion()||input==='keyboard'))return;
+  if(whole)prioritizeNavigation();
   const tokens=getComputedStyle(document.documentElement);
   // Keep the photos and backdrop-filter surfaces out of a moving opacity group.
   // A flat, non-interactive cover can dissolve over the live workspace instead.
@@ -58,7 +60,7 @@ function syncViewTransition(){
     {opacity:1,transform:'translateY(0)'},
   ];
   viewAnimation=host.animate(frames,{
-    duration:whole?300:parseFloat(tokens.getPropertyValue('--motion-layer'))||200,easing:tokens.getPropertyValue('--ease-fluid').trim(),
+    duration:whole?245:parseFloat(tokens.getPropertyValue('--motion-layer'))||200,easing:tokens.getPropertyValue('--ease-fluid').trim(),
   });
   viewHost=host;
 }

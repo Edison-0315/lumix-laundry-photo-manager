@@ -46,6 +46,13 @@ class Catalog:
         migrate_edit_workflow(self)
         from .catalog_export_versions import migrate as migrate_export_versions
         migrate_export_versions(self)
+        with self.connect() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS person_notes(person_id TEXT PRIMARY KEY,cos_role TEXT,memo TEXT);
+                CREATE TABLE IF NOT EXISTS smart_albums(id TEXT PRIMARY KEY,name TEXT UNIQUE,rules TEXT);
+                CREATE TRIGGER IF NOT EXISTS remove_person_notes AFTER DELETE ON people
+                BEGIN DELETE FROM person_notes WHERE person_id=OLD.id; END;
+            """)
 
     @contextmanager
     def connect(self):
@@ -75,7 +82,8 @@ class Catalog:
         return self.rows('SELECT * FROM activities WHERE id=?',(ident,))[0]
 
     def activities(self): return self.rows('SELECT * FROM activities WHERE NOT EXISTS(SELECT 1 FROM deleted_activities d WHERE d.activity_id=activities.id) ORDER BY rowid DESC')
-    def people(self,activity_id): return self.rows('SELECT * FROM people WHERE activity_id=? ORDER BY rowid',(activity_id,))
+    def people(self,activity_id):
+        return self.rows('SELECT p.*,n.cos_role,n.memo FROM people p LEFT JOIN person_notes n ON n.person_id=p.id WHERE p.activity_id=? ORDER BY p.rowid',(activity_id,))
 
     def add_person(self,activity_id,name,role=None,embedding=None):
         safe_name(name)

@@ -3,7 +3,8 @@ import {syncSelection,openViewer,renderGallery} from './gallery.js';
 import {reducedMotion} from './motion.js';
 import {attachGlass} from './glass.js';
 import {icon} from './icons.js';
-let menu=null,origin=null,menuGlass=null,scrollBoundary=null;
+import {deliveryDialog} from './features/delivery.js';
+let menu=null,origin=null,menuGlass=null,scrollBoundary=null,scrollTop=0;
 const close=(focus=false)=>{
   const outgoing=menu,glass=menuGlass;menu=null;menuGlass=null;scrollBoundary=null;
   if(outgoing){
@@ -26,6 +27,7 @@ export function commandMenu(x,y,title,entries,options={}){
   placeMenu(x,y);menu.querySelector('button:not(:disabled)')?.focus();
 }
 function placeMenu(x,y){
+  scrollTop=scrollBoundary?.scrollTop;
   document.body.append(menu);const width=menu.offsetWidth,height=menu.offsetHeight;
   const left=Math.max(8,Math.min(x,innerWidth-width-8)),top=Math.max(8,Math.min(y,innerHeight-height-8));
   menu.style.left=left+'px';menu.style.top=top+'px';menu.style.transformOrigin=`${Math.max(0,Math.min(width,x-left))}px ${Math.max(0,Math.min(height,y-top))}px`;
@@ -64,6 +66,7 @@ export function setupContextMenu(actions,inspect){
         }
       }
       if(actions.lookup)add('编号查找',actions.lookup,state.busy);
+      if(window.pywebview?.api?.delivery_preview)add('导出返图…',()=>deliveryDialog(rows,'已选照片'),state.busy);
       add('调整人物',()=>$('#assign').click(),state.busy);
       for(const [id,label]of [['mark-edited','标为已修'],['mark-pending','恢复待修'],['mark-finished','标为成片'],['unmark-finished','取消成片']]){
         const source=$('#'+id);if(!source.hidden)add(label,()=>source.click(),source.disabled);
@@ -73,6 +76,7 @@ export function setupContextMenu(actions,inspect){
     placeMenu(x,y);menu.querySelector('button:not(:disabled)')?.focus();
   };
   $('#gallery').addEventListener('contextmenu',e=>{
+    if(e.target.closest('.person-folder,.identity-folder'))return;
     e.preventDefault();const card=e.target.closest('.photo,.stack-card');if(!card)return;
     const ids=card.dataset.members?JSON.parse(card.dataset.members):[card.dataset.id];
     const previous=ids.every(id=>selected().has(id))?null:new Set(selected());
@@ -83,7 +87,12 @@ export function setupContextMenu(actions,inspect){
   document.addEventListener('pointerdown',e=>{if(menu&&!menu.contains(e.target))close()});
   // Inspector replacement can clamp its scroll after a photo menu opens.
   // Only scrolling the menu's own surface or an ancestor invalidates its anchor.
-  document.addEventListener('scroll',e=>{if(menu&&(!scrollBoundary||e.target===document||e.target===scrollBoundary||e.target?.contains?.(scrollBoundary)))close()},true);window.addEventListener('resize',()=>close());
+  document.addEventListener('scroll',e=>{
+    if(!menu)return;
+    // Layout may deliver a scroll queued before the menu was placed.
+    if(e.isTrusted&&e.target===scrollBoundary&&scrollBoundary.scrollTop===scrollTop)return;
+    if(!scrollBoundary||e.target===document||e.target===scrollBoundary||e.target?.contains?.(scrollBoundary))close();
+  },true);window.addEventListener('resize',()=>close());
   document.addEventListener('keydown',e=>{
     if(menu){
       if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();close(true);return}

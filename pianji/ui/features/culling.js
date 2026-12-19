@@ -5,6 +5,7 @@ import { remember, beginNavigation } from '../navigation.js';
 import { onCulling, renderGallery, restoreGalleryScroll } from '../gallery.js';
 import {readAllPeople} from './all-photos.js';
 import {attachToolGlass} from '../chrome-motion.js';
+import {createAlbums} from './smart-albums.js';
 
 const terminal = new Set(['succeeded', 'partial', 'failed', 'cancelled']);
 const ratingValues = ['all', 'unrated', ...['exact', 'min'].flatMap(kind => [1,2,3,4,5].map(n => `${kind}:${n}`))];
@@ -12,6 +13,7 @@ const filterFields = ['libraryScope','activity','person','identityId','stage','d
 
 /** Owns UI requests only; photos, selection and filters remain in the one shared state. */
 export function createCullingController({ refresh, render, renderInspector }) {
+  const syncAlbums=createAlbums(filterFields,loadFilter);
   let context = null, epoch = 0, disposed = false, syncTicket = 0, job = null, timer = null;
   const contexts = new Map();
   let batching = false, paintQueued = false, filterTicket = 0;
@@ -336,6 +338,7 @@ export function createCullingController({ refresh, render, renderInspector }) {
   let savedFiltersSignature = null;
   function renderControls() {
     mount(); const show=available();$('#culling-controls').hidden=!show;$('#culling-actions').hidden=!show;
+    syncAlbums();
     if (!show) return;
     const old=context,ctx=getContext();
     // Navigation has already drawn the cached source/library. An unchanged

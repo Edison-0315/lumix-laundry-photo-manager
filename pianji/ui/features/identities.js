@@ -5,6 +5,7 @@ import {remember,beginNavigation} from '../navigation.js';
 import {preview} from '../previews.js';
 import {icon} from '../icons.js';
 import {commandMenu} from '../context-menu.js';
+import {deliveryDialog} from './delivery.js';
 import {registerSidebarGroup} from '../sidebar-motion.js';
 import {choices,folderScope,syncChoices} from '../choice-list.js';
 
@@ -105,7 +106,12 @@ export function createIdentitiesController({refresh,render}) {
       const chosen=choices(folderScope());if(!chosen.has(ids[0])){chosen.clear();chosen.add(ids[0]);syncChoices(folderScope())}
       ids=[...chosen].filter(id=>state.identities.some(i=>i.id===id));
     }
+    const photos=state.photos.filter(p=>p.identity_ids?.some(id=>ids.includes(id)));
     commandMenu(event.clientX,event.clientY,'跨活动人物',[
+      ...window.pywebview?.api?.delivery_preview?[
+        {name:'导出返图…',disabled:state.busy||!photos.length,fn:()=>deliveryDialog(photos,state.identities.filter(i=>ids.includes(i.id)).map(i=>i.name).join('、'))},
+        {name:'查看各场角色与备注',disabled:ids.length!==1,fn:()=>manage(ids[0])}
+      ]:[],
       {name:'重命名',icon:'edit',fn:()=>renameIdentity(ids[0]),disabled:state.busy||ids.length!==1},
       {name:'删除…',icon:'trash',fn:()=>deleteIdentity(ids),disabled:state.busy||!ids.length,danger:true},
     ],{glass:true});
@@ -134,7 +140,7 @@ export function createIdentitiesController({refresh,render}) {
       for(const person of people.filter(p=>identity.person_ids.includes(p.id))){
         const row=el('div','identity-link');
         const unlink=button('解除关联',async()=>{unlink.disabled=true;try{valid();await api('unlink_person_identity',person.id);row.remove();await refresh();toast('活动关联已解除')}catch(e){m.err.textContent=e.message;unlink.disabled=false}},'outline');
-        unlink.dataset.unlinkPerson=person.id;row.append(el('span','',person.displayName),unlink);relationships.append(row);
+        unlink.dataset.unlinkPerson=person.id;row.append(el('span','',[person.displayName,person.cos_role,person.memo].filter(Boolean).join(' · ')),unlink);relationships.append(row);
       }
       if(!relationships.children.length)relationships.append(el('p','small muted','尚未关联活动人物，可在下方选择。'));
       const local=select('活动人物',people.map(p=>({id:p.id,name:p.displayName})));local.id='identity-local-person';

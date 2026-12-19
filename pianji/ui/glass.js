@@ -1,6 +1,8 @@
 import {makeLensMap} from './glass-optics.js';
 const ns='http://www.w3.org/2000/svg';
 const instances=new Set(),cache=new Map();let serial=0,definitions;
+let deferUntil=0;
+export function prioritizeNavigation(){deferUntil=performance.now()+245}
 const preferenceQueries=['(prefers-reduced-transparency: reduce)','(prefers-contrast: more)','(forced-colors: active)'].map(q=>matchMedia(q));
 const solid=()=>preferenceQueries.some(q=>q.matches);
 function svg(tag,attrs={}){const node=document.createElementNS(ns,tag);for(const [key,value]of Object.entries(attrs))node.setAttribute(key,String(value));return node}
@@ -28,9 +30,10 @@ export function attachGlass(host,{radius,strength=12,blur=10}={}){
   const layer=document.createElement('div');layer.className='lens-backdrop';layer.setAttribute('aria-hidden','true');host.classList.add('lens-surface');host.prepend(layer);
   const id='glass-lens-'+(++serial),filter=svg('filter',{id,filterUnits:'userSpaceOnUse',primitiveUnits:'userSpaceOnUse','color-interpolation-filters':'sRGB'});
   const image=svg('feImage',{result:'lensMap',preserveAspectRatio:'none'}),displace=svg('feDisplacementMap',{in:'SourceGraphic',in2:'lensMap',xChannelSelector:'R',yChannelSelector:'G'});filter.append(image,displace);defs().append(filter);
-  let frame=0,geometry='',requested='',request=0,destroyed=false;
+  let frame=0,timer=0,geometry='',requested='',request=0,destroyed=false;
   const optical=()=>layer.style.backdropFilter=`url("#${id}") blur(${blur}px) saturate(1.2)`;
   function update(){
+    clearTimeout(timer);
     cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{
       frame=0;if(destroyed||!host.isConnected)return;
       if(solid()){request++;requested='';layer.style.backdropFilter='none';return}
@@ -38,6 +41,10 @@ export function attachGlass(host,{radius,strength=12,blur=10}={}){
       const corner=radius??(parseFloat(getComputedStyle(host).borderTopLeftRadius)||18),next=[width,height,corner,strength].join(':');
       if(next===geometry){request++;requested='';optical();return}
       if(next===requested)return;
+      const delay=deferUntil-performance.now();
+      if(delay>0&&host.classList.contains('workspace-tools')&&!cache.has(next)){
+        request++;requested='';timer=setTimeout(update,delay+1);return;
+      }
       const ticket=++request;requested=next;
       // Retain the previous map (or CSS material on first display) while encoding.
       mapFor(width,height,corner,strength).then(map=>{
@@ -55,7 +62,7 @@ export function attachGlass(host,{radius,strength=12,blur=10}={}){
     });
   }
   const observer=new ResizeObserver(update);observer.observe(host);
-  const instance={update,destroy(){destroyed=true;request++;cancelAnimationFrame(frame);observer.disconnect();filter.remove();layer.remove();host.classList.remove('lens-surface');instances.delete(instance)}};
+  const instance={update,destroy(){destroyed=true;request++;clearTimeout(timer);cancelAnimationFrame(frame);observer.disconnect();filter.remove();layer.remove();host.classList.remove('lens-surface');instances.delete(instance)}};
   instances.add(instance);update();return instance;
 }
 for(const query of preferenceQueries)query.addEventListener('change',()=>instances.forEach(instance=>instance.update()));

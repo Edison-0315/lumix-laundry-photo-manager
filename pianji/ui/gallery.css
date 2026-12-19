@@ -14,6 +14,13 @@
   overflow-anchor: none;
 }
 
+.folder-progress,#smart-albums .side-item {
+  display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left;
+}
+.folder-progress {font-size:12px; margin-top:3px; color:#b8cbe2; font-variant-numeric:tabular-nums}
+.delivery-missing {max-height:24vh; overflow:auto; overflow-wrap:anywhere; line-height:1.65}
+.delivery-missing:not(:empty) {padding:12px; border-radius:12px; background:#ffffff0a}
+.identity-link span {overflow-wrap:anywhere; min-width:0}
 /* Folder artwork scales as a whole instead of remaining a fixed-height strip. */
 .folder-card {
   display: block;

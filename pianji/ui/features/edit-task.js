@@ -153,7 +153,8 @@ export function createEditTaskController({ refresh, render, inspect=()=>{}, clos
       if(value)panel.hidden=false;
       if(value&&animate)revealCurrent(panel);
       if(!animate||reducedMotion()){panel.hidden=!value;return}
-      panelAnimation=panel.animate([start,value?{opacity:1,transform:'none'}:{opacity:0,transform:'translateY(8px) scale(.99)'}],{duration:value?260:180,easing:'cubic-bezier(.22,1,.36,1)'});
+      const distance=Math.abs(Number(value)-start.opacity);
+      panelAnimation=panel.animate([start,value?{opacity:1,transform:'none'}:{opacity:0,transform:'translateY(12px) scale(.985)'}],{duration:Math.max(90,(value?260:165)*distance),easing:'cubic-bezier(.3,.65,.32,1)',fill:'both'});
       const animation=panelAnimation;animation.finished.then(()=>{if(panelAnimation===animation)panel.hidden=!value}).catch(()=>{});
     }
     setExpanded(expanded,false);

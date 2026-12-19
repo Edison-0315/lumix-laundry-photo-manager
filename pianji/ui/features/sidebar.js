@@ -19,6 +19,7 @@ import { deleteActivityDialog } from "./trash-dialogs.js";
 import {syncSidebar} from '../sidebar-motion.js';
 import {api} from '../api.js';
 
+import {personCommands} from './delivery.js';
 export function createSidebar({ refresh, render, start }) {
   const safe =
     (fn) =>
@@ -203,6 +204,7 @@ export function createSidebar({ refresh, render, start }) {
             : [],
         people = state.people.filter((p) => ids.includes(p.id));
       commandMenu(e.clientX, e.clientY, "人物分类", [
+        ...personCommands(people,refresh),
         {
           name: "添加人物",
           fn: () => $("#new-person").click(),

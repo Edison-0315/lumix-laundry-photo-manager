@@ -172,6 +172,13 @@ export function renderGallery({frameBatched=false}={}){
     if(folder.examples?.length){const samples=el('div','folder-samples');for(const photo of folder.examples){const slot=el('div','folder-sample');samples.append(slot);targets.set(slot,photo)}art.append(samples)}
     b.append(art,el('strong','',folder.label),el('span','small muted',folder.count===undefined?'双击进入':folder.count+' 张照片 · 双击进入'));
     b.setAttribute('aria-label',folder.label);b.title=folder.label;bindChoice(b,folderScope(),folder.key,()=>folderHook(folder,b),syncSelection);grid.append(b);
+    if(folder.progress){
+      const {pending,edited,finished}=folder.progress;
+      b.querySelector('strong').textContent=[folder.label,folder.role].filter(Boolean).join(' · ');
+      b.lastElementChild.textContent=folder.count+' 张 · 成片 '+finished;
+      b.append(el('span','folder-progress','待修 '+pending+' · 已修未出片 '+edited));
+      b.title=[...b.children].slice(1).map(n=>n.textContent).join(' · ');
+    }
   }
   if(!rows.length&&!folders.length){
     const empty=el('div','empty'),emptyIcon=el('div','empty-icon');emptyIcon.append(icon('image'));empty.append(emptyIcon,el('span','',state.view==='sd'?(state.source?'没有符合条件的照片':'从SD卡开始选片'):(state.settings.library_available?'当前筛选下没有照片':'先选择照片库')),

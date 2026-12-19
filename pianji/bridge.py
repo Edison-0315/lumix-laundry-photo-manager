@@ -397,6 +397,42 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge, PickBridge):
         )
 
     @api
+    def set_person_note(self, ident, role, memo):
+        from .services import delivery
+        delivery.note(self._library(),ident,role,memo)
+
+    @api
+    def smart_albums(self, action='list', name='', rules=None, key=None):
+        from .services import delivery
+        lib=self._library()
+        if action!='list':
+            delivery.album(lib,action,name,rules,key)
+        return delivery.albums(lib)
+
+    @api
+    def delivery_preview(self, ids, originals=False):
+        from .services import delivery
+        snapshot=delivery.plan(self._library(),ids,originals)
+        files=snapshot.pop('files')
+        finals=sum(name.startswith('成片/') for _,name,*_ in files)
+        return dict(snapshot,finals=finals,originals=len(files)-finals)
+
+    @api
+    def export_delivery(self, ids, originals, archive, token):
+        from .services import delivery
+        lib=self._library()
+        target=self._pick('export_folder')
+        if not target:
+            return None
+        if self._lib is not lib:
+            raise ValueError('照片库已切换')
+        snapshot=delivery.plan(lib,ids,originals)
+        if snapshot['token']!=token:
+            raise ValueError('文件已变化，请重新打开导出窗口')
+        blocked=[*self._grants.values(), *self._settings.get('recent_libraries', [])]
+        return delivery.write(lib,snapshot,target,archive,blocked)
+
+    @api
     def list_people(self, activity_id):
         return [{k:v for k,v in p.items() if k != 'embedding'}
                 for p in self._library().catalog.people(activity_id)]

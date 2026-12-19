@@ -215,7 +215,10 @@ export function createQueries(state) {
       }
       return state.people.map((p) => {
         const items = byPerson.get(p.id) || [];
+        const progress={pending:0,edited:0,finished:0};
+        for(const photo of items)progress[photo.primary_export_id||photo.latest_export_id?'finished':photo.edited?'edited':'pending']++;
         return {
+          progress,role:p.cos_role,
           key: p.id,
           label: p.name,
           kind: "person",
