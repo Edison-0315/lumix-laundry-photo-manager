@@ -14,6 +14,7 @@ class Face:
 @dataclass
 class FaceResult:
     faces: list[Face]=field(default_factory=list)
+    image_size: list=field(default_factory=list)
 
 def normalized(vector):
     v=np.asarray(vector,dtype=np.float32).flatten()
@@ -62,7 +63,7 @@ class FaceEngine:
         bgr=cv2.cvtColor(np.asarray(im),cv2.COLOR_RGB2BGR)
         self.detector.setInputSize((bgr.shape[1],bgr.shape[0]))
         _,rows=self.detector.detect(bgr)
-        result=FaceResult()
+        result=FaceResult(image_size=[im.width,im.height])
         if rows is not None:
             for row in rows:
                 crop=self.recognizer.alignCrop(bgr,row)
@@ -78,10 +79,12 @@ def classify_activity(lib,activity_id,engine,cancel=lambda:False,progress=lambda
         for n,p in enumerate(photos):
             if cancel(): report['cancelled']=True; break
             try:
-                if p['manual_person']: report['skipped']+=1; continue
                 people=lib.catalog.people(activity_id)
                 known=[(person['id'],json.loads(person['embedding'])) for person in people if person['embedding']]
                 result=engine.detect_and_embed(lib.group(p['id']))
+                from .services.identities import record_detection
+                record_detection(lib,p['id'],result)
+                if p['manual_person']: report['skipped']+=1; continue
                 decision,ident=choose_person(result,known)
                 if decision in ('group','unclassified'): ident=next(person['id'] for person in people if person['role']==decision)
                 if decision=='new':

@@ -2,15 +2,18 @@ import { state, $, el, button, visible, selected, toast, error } from '../store.
 import { api } from '../api.js';
 import { modal, confirmAction } from '../core/modal.js';
 import { invalidateLibraryPreviews } from '../previews.js';
+import { beginNavigation } from '../navigation.js';
 
 /** One UI controller, sharing the existing application session. */
-export function createEditTaskController({ refresh, render }) {
+export function createEditTaskController({ refresh, render, closeCompare = () => {} }) {
   let timer = null, polling = false, disposed = false, revision = 0, signature = '', libraryPath;
   const supported = () => Boolean(window.pywebview?.api?.get_edit_task);
   const safe = fn => () => Promise.resolve().then(fn).catch(error);
   const captureContext = () => ({
     view: 'library', activity: state.activity, person: state.person,
+    identityId: state.identityId,
     stage: 'pending', browse: 'photos', date: state.date, format: state.format,
+    ratingFilter: state.ratingFilter, stackMode: state.stackMode, stackId: state.stackId,
     scroll_top: $('#gallery').scrollTop,
   });
   function strip() {
@@ -85,6 +88,8 @@ export function createEditTaskController({ refresh, render }) {
     schedule();
   }
   async function restore(task) {
+    closeCompare();
+    beginNavigation();
     revision++;
     const viewer = $('#viewer');
     if (viewer.open) {
@@ -93,10 +98,13 @@ export function createEditTaskController({ refresh, render }) {
       await closed;
     }
     const context = task.return_context || {};
-    for (const key of ['view','activity','person','stage','browse','date','format']) {
+    for (const key of ['view','activity','person','identityId','stage','browse','date','format','ratingFilter','stackMode','stackId']) {
       if (context[key] !== undefined) state[key] = context[key];
     }
     state.view = 'library'; state.stage = 'pending'; state.browse = 'photos';
+    state.identityId=context.identityId&&state.identities.some(i=>i.id===context.identityId)?context.identityId:null;
+    if(state.activity&&!state.activities.some(a=>a.id===state.activity))state.activity=null;
+    if(state.identityId)state.person='all';
     state.onlySelected = false; state.current = null;
     state.selected.library.delete(task.photo_id);
     state.editTask = null; signature = ''; clearTimeout(timer);

@@ -5,7 +5,7 @@ import { modal, field, confirmAction } from "../core/modal.js";
 export async function settingsDialog(refresh) {
   const settings = await api("get_settings");
   const m = modal("设置");
-  m.content.append(el("p", "small muted", "LUMIX 洗衣机管理器 · v0.13.0"));
+  m.content.append(el("p", "small muted", "LUMIX 洗衣机管理器 · v0.14.0"));
   const path = field(m.content, "Photoshop 程序路径", settings.photoshop || "");
   path.placeholder = "例如 C:\\Program Files\\Adobe\\…\\Photoshop.exe";
   m.content.append(

@@ -12,13 +12,20 @@ def set_person(
     cancel=lambda: False,
     progress=lambda n, t, m: None,
 ):
-    library.catalog.person(person_id)
-    return library._batch(
-        ids,
-        lambda p: library._move(p, person_id=person_id, manual=manual),
-        cancel,
-        progress,
-    )
+    with library.lock:
+        library._ready()
+        person = library.catalog.person(person_id)
+        ids = list(dict.fromkeys(ids))
+        # Validate all actual photos before _batch can commit any member.
+        for ident in ids:
+            if library.catalog.photo(ident)['activity_id'] != person['activity_id']:
+                raise ValueError('调整人物仅支持同一活动的照片与目标人物，请先按活动筛选')
+        return library._batch(
+            ids,
+            lambda p: library._move(p, person_id=person_id, manual=manual),
+            cancel,
+            progress,
+        )
 
 
 def rename_person(library, person_id, name):

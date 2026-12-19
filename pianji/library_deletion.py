@@ -109,7 +109,8 @@ def execute(bridge,token,name):
     except Exception:
         if was_current and root.is_dir():bridge._lib=Library(root)
         raise
-    bridge._settings['recent_libraries']=[p for p in bridge._settings.get('recent_libraries',[]) if Path(p).resolve()!=root]
-    if bridge._settings.get('library') and Path(bridge._settings['library']).resolve()==root:bridge._settings.pop('library')
-    bridge._library_deletions.pop(token,None);bridge._persist()
+    with bridge._settings_lock:
+        bridge._settings['recent_libraries']=[p for p in bridge._settings.get('recent_libraries',[]) if Path(p).resolve()!=root]
+        if bridge._settings.get('library') and Path(bridge._settings['library']).resolve()==root:bridge._settings.pop('library')
+        bridge._library_deletions.pop(token,None);bridge._persist()
     return {'deleted_path':str(root),'recycled':True}

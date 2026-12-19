@@ -37,7 +37,7 @@ import {
   folderScope,
   selectableFolderKeys,
 } from "../choice-list.js";
-import { remember, goBack } from "../navigation.js";
+import { remember, goBack, beginNavigation } from "../navigation.js";
 import { decorateControls } from "../icons.js";
 import { syncChrome } from "../chrome-motion.js";
 import {
@@ -54,6 +54,9 @@ export function setupWorkspace({
   cancel,
   sidebar,
   editTasks,
+  culling,
+  compare,
+  identities,
 }) {
   const begin = button('开始修图', () => editTasks.startForSelection().catch(error), 'primary');
   begin.id = 'start-edit'; begin.hidden = true;
@@ -74,19 +77,20 @@ export function setupWorkspace({
       );
     $("#title").textContent = isSD
       ? "选片"
+      : state.identityId ? state.identities.find(i=>i.id===state.identityId)?.name || '人物身份'
       : state.activities.find((a) => a.id === state.activity)?.name || "照片库";
     $("#subtitle").textContent = isSD
       ? state.source?.path || "选择SD卡或照片文件夹，在这里查看和选片"
-      : "原片与成片关联管理 · 人物和修图阶段分别整理";
+      : state.identityId ? '跨活动照片 · 保留原活动与目录' : "原片与成片关联管理 · 人物和修图阶段分别整理";
     $("#context").textContent = isSD
       ? "浏览来源 · 选择后导入"
       : "照片库 · " +
-        (state.people.find((p) => p.id === state.person)?.name || "全部人物");
+        (state.identityId ? state.identities.find(i=>i.id===state.identityId)?.name || '人物身份' : state.people.find((p) => p.id === state.person)?.name || "全部人物");
     $("#choose-source").hidden = !isSD;
     $("#classify").hidden = isSD;
     $("#classify").disabled = !state.activity || state.busy;
     $("#source-read-label").hidden = !isSD;
-    $("#toggle-browse").hidden = isSD || state.person !== "all";
+    $("#toggle-browse").hidden = isSD || Boolean(state.identityId) || state.person !== "all";
     $("#toggle-browse").textContent =
       state.browse === "folders" ? "平铺照片" : "人物文件夹";
     $("#stage-tabs").hidden = isSD;
@@ -99,6 +103,7 @@ export function setupWorkspace({
     $("#choose-library").textContent = "管理照片库";
     $("#format-filter").value = state.format;
     sidebar.renderNavigation();
+    identities?.renderNavigation();
     document
       .querySelectorAll("[data-stage]")
       .forEach((b) =>
@@ -127,6 +132,8 @@ export function setupWorkspace({
     if (!dates.includes(state.date)) state.date = "all";
     date.value = state.date;
     $("#only-selected").checked = state.onlySelected;
+    culling.renderControls();
+    $("#compare-selected").onclick = () => compare.open(visible().filter(p=>selected().has(p.id)),{scanId:state.view==='sd'?state.scanId:null,initialId:state.current});
     if (!visible().some((p) => p.id === state.current))
       state.current = visible().find((p) => selected().has(p.id))?.id || null;
     renderGallery();
@@ -139,17 +146,23 @@ export function setupWorkspace({
   document.querySelectorAll("[data-view]").forEach(
     (b) =>
       (b.onclick = () => {
+        beginNavigation();
         if (state.view !== b.dataset.view) remember();
         state.view = b.dataset.view;
+        if(state.view==='sd')state.identityId=null;
         state.current = null;
         state.date = "all";
         state.onlySelected = false;
-        render();
+        if(state.view==='library'&&!state.identityId&&!state.activity){
+          state.activity=state.activities[0]?.id||null;
+          safe(refresh)();
+        }else render();
       }),
   );
   document.querySelectorAll("[data-stage]").forEach(
     (b) =>
       (b.onclick = () => {
+        beginNavigation();
         if (state.stage !== b.dataset.stage || state.browse !== "photos")
           remember();
         resetLibrarySelection();
@@ -164,8 +177,9 @@ export function setupWorkspace({
   $("#choose-library").onclick = safe(() => libraryDialog(refresh));
   $("#trash").onclick = safe(() => trashDialog(start));
   $("#settings").onclick = safe(() => settingsDialog(start));
-  $("#import").onclick = safe(() => importDialog(start, refresh));
+  $("#import").onclick = safe(async () => {await culling.beforeSourceChange();return importDialog(start, refresh)});
   $("#toggle-browse").onclick = () => {
+    beginNavigation();
     remember();
     resetLibrarySelection();
     state.browse = state.browse === "folders" ? "photos" : "folders";
@@ -178,7 +192,8 @@ export function setupWorkspace({
       e.key === "ArrowLeft" &&
       !e.target.closest("input,select,textarea") &&
       !$("#modal").open &&
-      !$("#viewer").open
+      !$("#viewer").open &&
+      !compare.isOpen()
     ) {
       e.preventDefault();
       safe(() => goBack(refresh))();
@@ -187,7 +202,7 @@ export function setupWorkspace({
   $("#classify").onclick = safe(() =>
     confirmAction(
       "识别人脸",
-      "在本机按当前活动分人物。多人照片进入合照，不确定的保留待分类；手动确认过的照片将跳过。",
+      "在本机按当前活动分人物并记录每张脸。多人照片进入合照，不确定的保留待分类；人工归档和人脸纠正将保留。",
       () => start("classify_activity", state.activity),
     ),
   );
@@ -229,16 +244,19 @@ export function setupWorkspace({
     );
   };
   $("#date-filter").onchange = (e) => {
+    beginNavigation();
     if (state.view === "library") resetLibrarySelection();
     state.date = e.target.value;
     renderGallery();
     renderInspector();
   };
   $("#only-selected").onchange = (e) => {
+    beginNavigation();
     state.onlySelected = e.target.checked;
     renderGallery();
   };
   $("#format-filter").onchange = (e) => {
+    beginNavigation();
     if (state.view === "library") resetLibrarySelection();
     state.format = e.target.value;
     renderGallery();
@@ -273,7 +291,7 @@ export function setupWorkspace({
   );
   $("#cancel-task").onclick = safe(cancel);
   setupSelection(renderInspector);
-  setupViewer();
+  setupViewer({rate:culling.rate,renderRating:culling.renderRating});
   onInspector(renderInspector);
   onFolder((folder, source) => {
     const identity = folderIdentity(source);

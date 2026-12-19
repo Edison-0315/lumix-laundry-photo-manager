@@ -9,7 +9,7 @@ import {
   sourceDirs,
   resetLibrarySelection,
 } from "../store.js";
-import { remember } from "../navigation.js";
+import { remember, beginNavigation } from "../navigation.js";
 import { icon } from "../icons.js";
 import { choices, syncChoices } from "../choice-list.js";
 import { commandMenu } from "../context-menu.js";
@@ -32,8 +32,9 @@ export function createSidebar({ refresh, render, start }) {
     return b;
   }
   async function openActivity(id) {
+    beginNavigation();
     if (
-      state.activity !== id ||
+      state.identityId || state.activity !== id ||
       state.view !== "library" ||
       state.person !== "all" ||
       state.stage !== "all" ||
@@ -41,6 +42,7 @@ export function createSidebar({ refresh, render, start }) {
     )
       remember();
     resetLibrarySelection();
+    state.identityId=null;
     state.activity = id;
     state.person = "all";
     state.stage = "all";
@@ -48,22 +50,25 @@ export function createSidebar({ refresh, render, start }) {
     state.view = "library";
     await refresh();
   }
-  function openPerson(id, returnFolder = null) {
+  async function openPerson(id, returnFolder = null) {
+    beginNavigation();
     const layout = id === "all" ? "folders" : "photos";
     if (
-      state.person !== id ||
+      state.identityId || state.person !== id ||
       state.view !== "library" ||
       state.browse !== layout ||
       state.stage !== "all"
     )
       remember(returnFolder);
     resetLibrarySelection();
+    state.identityId=null;
     state.person = id;
     state.stage = "all";
     state.browse = layout;
     state.date = "all";
     state.view = "library";
-    render();
+    if(!state.activity){state.activity=state.activities[0]?.id||null;await refresh()}
+    else render();
   }
   function openLibraryFolder(folder, returnFolder = null) {
     if (folder.kind === "person") openPerson(folder.person, returnFolder);
@@ -76,8 +81,11 @@ export function createSidebar({ refresh, render, start }) {
     newActivityDialog(async (activity) => openActivity(activity.id));
   }
   function chooseFolder(path, returnFolder = null) {
+    beginNavigation();
     if (state.sourceFolder !== path) remember(returnFolder);
+    state.identityId=null;
     state.sourceFolder = path;
+    state.stackId = null;
     state.date = "all";
     state.onlySelected = false;
     state.current = null;
@@ -212,7 +220,7 @@ export function createSidebar({ refresh, render, start }) {
     const isSD = state.view === "sd";
     $("#activities").replaceChildren(
       ...state.activities.map((a) => {
-        const b = sideButton(a.name, a.id === state.activity, () =>
+        const b = sideButton(a.name, !state.identityId && a.id === state.activity, () =>
           openActivity(a.id),
         );
         b.firstElementChild.replaceWith(icon("calendar"));
@@ -220,7 +228,7 @@ export function createSidebar({ refresh, render, start }) {
         return b;
       }),
     );
-    $("#people-all").classList.toggle("active", state.person === "all");
+    $("#people-all").classList.toggle("active", !state.identityId && state.person === "all");
     $("#people-body").hidden = state.peopleCollapsed;
     $("#people-body").inert = state.peopleCollapsed;
     $("#people-collapse").setAttribute(
@@ -231,7 +239,7 @@ export function createSidebar({ refresh, render, start }) {
       ...state.people.map((p) => {
         const b = sideButton(
           p.name,
-          state.person === p.id,
+          !state.identityId && state.person === p.id,
           () => openPerson(p.id),
           state.photos.filter(
             (row) =>

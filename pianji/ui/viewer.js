@@ -1,4 +1,4 @@
-import {state,$,selected,visible} from './store.js';
+import {state,$,selected,visible,error} from './store.js';
 import {preview} from './previews.js';
 import {spring,reducedMotion} from './motion.js';
 import {spatialMotion} from './chrome-motion.js';
@@ -38,6 +38,7 @@ function syncControls(){
   $('#viewer-position').textContent=sequence.length?`${index+1} / ${sequence.length}`:'';
   const select=$('#viewer-select');select.disabled=!photo;select.textContent=picked?'已选中':'选中照片';select.setAttribute('aria-pressed',String(picked));select.title=picked?'取消选择（空格）':'选中照片（空格）';
   for(const id of ['viewer-in','viewer-out','viewer-fit','viewer-actual'])$('#'+id).disabled=!ready;
+  const rating=$('#viewer-rating');if(rating){const node=photo&&hooks.renderRating?.((state.view==='sd'?state.sourcePhotos:state.photos).find(p=>p.id===photo.id)||photo);rating.replaceChildren(...(node?[node]:[]));if(node&&hooks.rate){const clear=document.createElement('button');clear.textContent='清除评分';clear.onclick=()=>{selectionChanged=true;Promise.resolve(hooks.rate(photo.id,0)).then(syncControls).catch(error)};rating.append(clear)}}
 }
 function setLoading(loading,message=''){
   $('#viewer-canvas').setAttribute('aria-busy',String(loading));$('#viewer-error').textContent=message;
@@ -87,6 +88,7 @@ export function openViewer(id,origin=null,preferExport=false){
 }
 export function setupViewer(callbacks){
   hooks=callbacks;const canvas=$('#viewer-canvas'),dialog=$('#viewer');
+  if(!$('#viewer-rating')){const rating=document.createElement('div');rating.id='viewer-rating';$('.viewer-hint').prepend(rating)}
   motion=spring({scale:1,x:0,y:0},value=>{
     $('#viewer-image').style.transform=`translate(${value.x}px,${value.y}px) scale(${value.scale})`;
     const label=Math.round(value.scale*100)+'%';if($('#viewer-zoom').textContent!==label)$('#viewer-zoom').textContent=label;
@@ -154,6 +156,8 @@ export function setupViewer(callbacks){
   canvas.addEventListener('lostpointercapture',e=>release(e,true));
   document.addEventListener('keydown',e=>{
     if(!dialog.open||e.altKey||e.ctrlKey||e.metaKey||e.target.closest('input,select,textarea,[contenteditable=true]'))return;
+    if(!dialog.contains(document.activeElement)||[...document.querySelectorAll('dialog[open]')].at(-1)!==dialog)return;
+    if(/^[0-5]$/.test(e.key)&&hooks.rate){e.preventDefault();if(!e.repeat&&active()){selectionChanged=true;Promise.resolve(hooks.rate(active().id,Number(e.key))).then(syncControls).catch(error)}return}
     if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();step(e.key==='ArrowLeft'?-1:1)}
     if(e.code==='Space'&&(!e.target.closest('button')||e.target.id==='viewer-select')){e.preventDefault();if(!e.repeat)toggle()}
   });

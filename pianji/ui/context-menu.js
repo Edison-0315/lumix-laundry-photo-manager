@@ -48,9 +48,10 @@ export function setupContextMenu(actions,inspect){
     placeMenu(x,y);menu.querySelector('button:not(:disabled)')?.focus();
   };
   $('#gallery').addEventListener('contextmenu',e=>{
-    e.preventDefault();const card=e.target.closest('.photo');if(!card)return;
-    if(!selected().has(card.dataset.id)){selected().clear();selected().add(card.dataset.id)}
-    state.current=card.dataset.id;state.anchor[state.view]=card.dataset.id;syncSelection();inspect();show(e.clientX,e.clientY);
+    e.preventDefault();const card=e.target.closest('.photo,.stack-card');if(!card)return;
+    const ids=card.dataset.members?JSON.parse(card.dataset.members):[card.dataset.id];
+    if(!ids.every(id=>selected().has(id))){selected().clear();ids.forEach(id=>selected().add(id))}
+    state.current=ids[0];state.anchor[state.view]=ids[0];syncSelection();inspect();show(e.clientX,e.clientY);
   });
   $('#more-actions').onclick=()=>{const r=$('#more-actions').getBoundingClientRect();show(r.left,r.top)};
   document.addEventListener('pointerdown',e=>{if(menu&&!menu.contains(e.target))close()});

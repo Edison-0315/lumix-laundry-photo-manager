@@ -3,7 +3,19 @@ import {state,el,button,resetLibrarySelection,toast} from './store.js';
 import {modal} from './core/modal.js';
 import {invalidateLibraryPreviews} from './previews.js';
 import {clearChoices} from './choice-list.js';
-import {clearHistory} from './navigation.js';
+import {clearHistory,beginNavigation} from './navigation.js';
+
+let beforeLibraryChange=async()=>()=>{};
+/** The application owns this hook; all native library mutations pass through it. */
+export function onBeforeLibraryChange(hook){
+  beforeLibraryChange=hook||(async()=>()=>{});
+  return ()=>{if(beforeLibraryChange===hook)beforeLibraryChange=async()=>()=>{}};
+}
+async function changeLibrary(change){
+  beginNavigation();
+  const release=await beforeLibraryChange();
+  try{return await change()}finally{release?.()}
+}
 
 export async function libraryDialog(refresh){
   if(state.busy){toast('请等待当前任务完成');return false}
@@ -13,7 +25,7 @@ export async function libraryDialog(refresh){
     m.dialog.addEventListener('close',()=>{m.dialog.removeEventListener('cancel',preventCancel);if(!done)resolve(false)},{once:true});
     const activate=async choice=>{
       if(!choice)return;
-      resetLibrarySelection();clearChoices();clearHistory();state.browse='folders';state.activity=null;state.person='all';state.stage='all';state.date='all';state.format='all';invalidateLibraryPreviews();
+      resetLibrarySelection();clearChoices();clearHistory();state.browse='folders';state.activity=null;state.identityId=null;state.person='all';state.stage='all';state.date='all';state.format='all';invalidateLibraryPreviews();
       await refresh();done=true;resolve(true);if(m.content.isConnected&&m.dialog.open)m.dialog.close();
       if(choice.recovery?.errors?.length)toast('有文件需要恢复，请关闭占用程序后在设置中重试');
     };
@@ -27,7 +39,7 @@ export async function libraryDialog(refresh){
       const location=el('p','path','尚未选择保存位置');let parent=null;
       const pick=button('选择保存位置',run(async()=>{const p=await api('choose_library_parent');if(p){parent=p;location.textContent=p.path}}),'outline');
       m.content.append(label,pick,location);m.buttons.replaceChildren(button('返回',showHome));
-      m.submit('创建并打开',run(async()=>{if(!parent)throw new Error('请先选择保存位置');await activate(await api('create_library',parent.token,name.value.trim()))},true));
+      m.submit('创建并打开',run(async()=>{if(!parent)throw new Error('请先选择保存位置');await changeLibrary(async()=>activate(await api('create_library',parent.token,name.value.trim())))},true));
       name.focus();name.select();
     };
     const previewDelete=item=>run(async()=>{
@@ -37,21 +49,24 @@ export async function libraryDialog(refresh){
       const label=el('label','','输入照片库名称确认删除'),name=el('input');name.placeholder=plan.name;label.append(name);m.content.append(label);
       const erase=button('移到系统回收站',run(async()=>{
         if(name.value!==plan.name)throw new Error('请输入完整的照片库名称');
-        await api('delete_library',plan.token,name.value);
-        recent.splice(0,recent.length,...await api('list_libraries'));
-        if(item.current){resetLibrarySelection();clearChoices();clearHistory();state.activity=null;state.person='all';state.stage='all';state.browse='folders';invalidateLibraryPreviews()}await refresh();
+        const erase=async()=>{
+          await api('delete_library',plan.token,name.value);
+          recent.splice(0,recent.length,...await api('list_libraries'));
+          if(item.current){resetLibrarySelection();clearChoices();clearHistory();state.activity=null;state.identityId=null;state.person='all';state.stage='all';state.browse='folders';invalidateLibraryPreviews()}await refresh();
+        };
+        if(item.current)await changeLibrary(erase);else await erase();
         showHome();toast('照片库已移到 Windows 回收站；清空系统回收站后才释放空间');
       }),'destructive');erase.disabled=true;name.oninput=()=>erase.disabled=name.value!==plan.name;
       m.buttons.replaceChildren(button('返回',()=>{m.err.textContent='';showHome()}),erase);name.focus();
     })();
     const showHome=()=>{
       m.content.replaceChildren(el('p','','每个照片库独立保存照片、人物和活动。可以按年份或项目分库。'));
-      const actions=el('div','manager-actions');actions.append(button('新建照片库',showCreate,'primary'),button('打开已有照片库',run(async()=>activate(await api('choose_library'))),'outline'));m.content.append(actions,el('h3','','最近照片库'));
+      const actions=el('div','manager-actions');actions.append(button('新建照片库',showCreate,'primary'),button('打开已有照片库',run(()=>changeLibrary(async()=>activate(await api('choose_library')))),'outline'));m.content.append(actions,el('h3','','最近照片库'));
       for(const item of recent){
         const row=el('div','library-row'),text=el('div');text.append(el('strong','',item.name+(item.current?' · 当前':'')),el('div','path',item.path));if(!item.available)text.append(el('div','warning small','磁盘未连接或照片库已移动'));
         row.append(text);
         const clean=button('清理空文件夹',run(async()=>{const result=await api('cleanup_empty_folders',item.path);toast(`已清理 ${result.removed.length} 个空文件夹`);if(result.errors?.length)m.err.textContent=result.errors.map(e=>e.path+'：'+e.message).join('\n')}),'small muted');clean.disabled=!item.available;row.append(clean);
-        if(!item.current){const open=button('打开',run(async()=>activate(await api('open_library',item.path))),'outline');open.disabled=!item.available;row.append(open,button('移除记录',run(async()=>{await api('remove_recent_library',item.path);recent.splice(recent.indexOf(item),1);showHome()}),'small muted'))}
+        if(!item.current){const open=button('打开',run(()=>changeLibrary(async()=>activate(await api('open_library',item.path)))),'outline');open.disabled=!item.available;row.append(open,button('移除记录',run(async()=>{await api('remove_recent_library',item.path);recent.splice(recent.indexOf(item),1);showHome()}),'small muted'))}
         const erase=button('删除照片库…',()=>previewDelete(item),'danger small');erase.disabled=!item.available;row.append(erase);
         m.content.append(row);
       }

@@ -47,9 +47,9 @@ def animations_enabled():
     return True
 
 
-def bind_window_motion(window,cleanup):
+def bind_window_motion(window,cleanup,before_close=None):
     """Bind before native Show; preserve normal shutdown/lock release exactly once."""
-    state={'fade':None,'timer':None,'failed':False};lock=threading.Lock();cleaned=False
+    state={'fade':None,'timer':None,'failed':False,'checking':False,'approved':False};lock=threading.Lock();cleaned=False
     def cleanup_once():
         nonlocal cleaned
         with lock:
@@ -102,6 +102,19 @@ def bind_window_motion(window,cleanup):
             logging.exception('Window reveal failed')
 
     def closing():
+        if before_close and not state['approved']:
+            if not state['checking']:
+                state['checking']=True
+                def check():
+                    try:
+                        if before_close():
+                            state['approved']=True
+                            window.destroy()
+                    except Exception:
+                        logging.exception('Close confirmation failed; keeping window open')
+                    finally:state['checking']=False
+                threading.Thread(target=check,name='review-close',daemon=True).start()
+            return False
         fade=state['fade']
         if fade:
             fade.enabled=not state['failed'] and animations_enabled()

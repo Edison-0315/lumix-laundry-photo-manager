@@ -38,6 +38,10 @@ class Catalog:
             );
             INSERT OR IGNORE INTO import_members SELECT p.activity_id,a.kind,a.sha256,p.id FROM assets a JOIN photos p ON p.id=a.photo_id WHERE a.kind IN ('jpeg','raw');
             ''')
+        from .catalog_review import migrate
+        migrate(self)
+        from .catalog_identities import migrate as migrate_identities
+        migrate_identities(self)
 
     @contextmanager
     def connect(self):
@@ -74,6 +78,9 @@ class Catalog:
         ident=uid()
         with self.connect() as db:
             db.execute('INSERT INTO people VALUES(?,?,?,?,?,?)',(ident,activity_id,name,name,role,json.dumps(embedding) if embedding is not None else None))
+            if role is None:
+                from .catalog_identities import add_person
+                add_person(db, ident, name)
         return self.person(ident)
 
     def person(self,ident):
@@ -82,17 +89,21 @@ class Catalog:
         return rows[0]
 
     def photos(self,activity_id=None,trashed=False):
-        sql='SELECT * FROM photos WHERE '+('' if trashed else 'NOT ')+'EXISTS(SELECT 1 FROM trashed_photos t WHERE t.photo_id=photos.id)'; args=()
+        sql='SELECT photos.*,COALESCE(r.rating,0) AS rating FROM photos LEFT JOIN photo_reviews r ON r.photo_id=photos.id WHERE '+('' if trashed else 'NOT ')+'EXISTS(SELECT 1 FROM trashed_photos t WHERE t.photo_id=photos.id)'; args=()
         if activity_id: sql+=' AND activity_id=?'; args=(activity_id,)
-        rows=self.rows(sql+' ORDER BY captured_at, rowid',args)
-        for p in rows: p['assets']=self.assets(p['id'])
+        rows=self.rows(sql+' ORDER BY captured_at, photos.rowid',args)
+        from .catalog_identities import attach_photo_ids
+        attach_photo_ids(self,rows)
+        for p in rows:
+            p['assets']=self.assets(p['id'])
         return rows
 
     def photo(self,ident,include_trashed=False):
-        rows=self.rows('SELECT * FROM photos WHERE id=?',(ident,))
+        rows=self.rows('SELECT photos.*,COALESCE(r.rating,0) AS rating FROM photos LEFT JOIN photo_reviews r ON r.photo_id=photos.id WHERE photos.id=?',(ident,))
         if not rows: raise ValueError('照片不存在')
         if not include_trashed and self.rows('SELECT photo_id FROM trashed_photos WHERE photo_id=?',(ident,)):raise ValueError('照片在回收站中，请先恢复')
-        p=rows[0]; p['assets']=self.assets(ident); return p
+        from .catalog_identities import photo_ids
+        p=rows[0]; p['assets']=self.assets(ident); p['identity_ids']=photo_ids(self,p); return p
 
     def assets(self,photo_id): return self.rows('SELECT * FROM assets WHERE photo_id=? ORDER BY rowid',(photo_id,))
 

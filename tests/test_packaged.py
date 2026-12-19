@@ -18,6 +18,9 @@ def test_packaged_manifest():
     assert (resources/'pianji/ui/workspace-motion.js').is_file()
     # Every nested module must be delivered, with the exact verified source bytes.
     source_ui=Path(__file__).resolve().parents[1]/'pianji/ui'
+    assert {p.relative_to(source_ui) for p in source_ui.rglob('*') if p.is_file()} == {
+        p.relative_to(resources/'pianji/ui') for p in (resources/'pianji/ui').rglob('*') if p.is_file()
+    }, 'Bundled UI manifest differs from source'
     for source in source_ui.rglob('*'):
         if source.is_file():
             bundled=resources/'pianji/ui'/source.relative_to(source_ui)

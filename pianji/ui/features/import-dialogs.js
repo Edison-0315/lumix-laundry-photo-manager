@@ -1,4 +1,4 @@
-import { state, assets, el, button, error, toast } from "../store.js";
+import { state, assets, visible, el, button, error, toast } from "../store.js";
 import { api } from "../api.js";
 import { modal, field, confirmAction } from "../core/modal.js";
 
@@ -7,7 +7,7 @@ export async function importDialog(start, refresh, activityName = null) {
     const { libraryDialog } = await import("../library-manager.js");
     if (!(await libraryDialog(refresh))) return;
   }
-  const ids = [...state.selected.sd];
+  const ids = visible().filter(p => state.selected.sd.has(p.id)).map(p => p.id);
   if (!ids.length) return;
   const m = modal("导入所选照片"),
     labelActivity = el("label", "", "活动名称"),

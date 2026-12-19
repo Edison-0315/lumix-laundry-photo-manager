@@ -1,6 +1,6 @@
 /** Composition root: module wiring and initial application load only. */
 import { ready, api } from "./api.js";
-import { state, $, visible, error } from "./store.js";
+import { state, $, visible, error, toast } from "./store.js";
 import { setupChrome } from "./chrome-motion.js";
 import { leaveWorkspaceFolder } from "./workspace-motion.js";
 import { createTaskController } from "./features/tasks.js";
@@ -8,32 +8,70 @@ import { createInspector } from "./features/inspector.js";
 import { createSidebar } from "./features/sidebar.js";
 import { setupWorkspace } from "./features/workspace.js";
 import { createEditTaskController } from "./features/edit-task.js";
+import { createCullingController } from "./features/culling.js";
+import { setupCompare } from "./features/compare.js";
+import { syncSelection } from "./gallery.js";
+import { onBeforeLibraryChange } from "./library-manager.js";
+import { createIdentitiesController } from "./features/identities.js";
 
 setupChrome();
 const tasks = createTaskController({
   refresh,
   renderInspector: () => renderInspector(),
+  beforeSourceChange: () => culling.beforeSourceChange(),
 });
-const editTasks = createEditTaskController({refresh, render: () => render()});
+const editTasks = createEditTaskController({refresh, render: () => render(), closeCompare: () => compare.close()});
+const identities = createIdentitiesController({refresh, render: () => render()});
 const renderInspector = createInspector({ refresh, start: tasks.start, editTasks });
+const culling = createCullingController({refresh, render: () => render(), renderInspector});
+onBeforeLibraryChange(culling.beforeLibraryChange);
+const compare = setupCompare({rate:culling.rate, selectionChanged:()=>{syncSelection();renderInspector()},closed:()=>render()});
 const sidebar = createSidebar({
   refresh,
   render: () => render(),
   start: tasks.start,
 });
-const render = setupWorkspace({ refresh, renderInspector, ...tasks, sidebar, editTasks });
+const render = setupWorkspace({ refresh, renderInspector, ...tasks, sidebar, editTasks, culling, compare, identities });
 
+let refreshRevision = 0;
 async function refresh(options = null) {
-  state.settings = await api("get_settings");
+  const ticket = ++refreshRevision, navigation = state.navigationRevision, view = state.view;
+  let library = state.settings.library, activity = state.activity, identity = state.identityId;
+  const isCurrent = () => ticket === refreshRevision && navigation === state.navigationRevision &&
+    library === state.settings.library && view === state.view &&
+    activity === state.activity && identity === state.identityId;
+  const settings = await api("get_settings");
+  if (!isCurrent()) return;
+  state.settings = settings;
+  library = settings.library;
   await editTasks.syncLibrary();
+  if (!isCurrent()) return;
   if (state.settings.library_available) {
-    state.activities = await api("list_activities");
-    if (!state.activities.some((a) => a.id === state.activity))
-      state.activity = state.activities[0]?.id || null;
-    state.people = state.activity
-      ? await api("list_people", state.activity)
+    const activities = await api("list_activities");
+    if (!isCurrent()) return;
+    await identities.sync(isCurrent);
+    if (!isCurrent()) return;
+    const identityMissing = identity && !state.identities.some(i => i.id === identity);
+    const nextIdentity = identityMissing ? null : identity;
+    const nextActivity = nextIdentity && activity === null ? null
+      : activities.some(a => a.id === activity) ? activity : activities[0]?.id || null;
+    const people = nextActivity
+      ? await api("list_people", nextActivity)
       : [];
-    state.photos = await api("list_photos", {});
+    if (!isCurrent()) return;
+    const photos = await api("list_photos", {});
+    if (!isCurrent()) return;
+    // Publish this scope's data together. No old request can normalize a newer
+    // person, selection, activity or identity after an awaited bridge read.
+    state.activities = activities;
+    state.activity = activity = nextActivity;
+    state.identityId = identity = nextIdentity;
+    state.people = people;
+    state.photos = photos;
+    if (identityMissing) {
+      state.person = 'all'; state.browse = 'folders';
+      toast('人物身份已不存在，已返回活动');
+    }
     if (
       state.person !== "all" &&
       !state.people.some((p) => p.id === state.person)
@@ -50,11 +88,17 @@ async function refresh(options = null) {
     for (const id of state.selected.library)
       if (!valid.has(id)) state.selected.library.delete(id);
   } else {
+    await identities.sync(isCurrent);
+    if (!isCurrent()) return;
     state.activities = [];
     state.people = [];
     state.photos = [];
+    state.identityId = identity = null;
   }
+  await culling.sync();
+  if (!isCurrent()) return;
   const draw = () => {
+    if (!isCurrent()) return;
     render();
     editTasks.renderStatus();
     if (options?.scroll !== undefined) $("#gallery").scrollTop = options.scroll;

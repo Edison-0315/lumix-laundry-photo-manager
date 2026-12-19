@@ -1,14 +1,16 @@
 """Only methods without an underscore are exposed by pywebview."""
 
 from pathlib import Path
-from functools import wraps
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
-import logging
 import time
+import threading
+from .api import api, PathNotGranted
+from .review_bridge import ReviewBridge
+from . import source_reviews
 from .domain import uid
-from .services import source, photo_reads, edit_tasks
+from .services import source, photo_reads, edit_tasks, compare_reads
 from .library import Library
 from .previews import PreviewCache
 from .jobs import JobManager
@@ -16,37 +18,14 @@ from .photoshop import validate_executable, open_in_photoshop
 from .paths import safe_name, inside
 
 
-class PathNotGranted(ValueError):
-    pass
+from .identity_bridge import IdentityBridge
 
-
-def api(fn):
-    @wraps(fn)
-    def wrapper(*args, **kwargs):
-        try:
-            return {"ok": True, "data": fn(*args, **kwargs)}
-        except Exception as e:
-            logging.info("API %s failed: %s", fn.__name__, e)
-            return {
-                "ok": False,
-                "error": {
-                    "code": (
-                        "PATH_NOT_GRANTED"
-                        if isinstance(e, PathNotGranted)
-                        else "OPERATION_FAILED"
-                    ),
-                    "message": str(e),
-                },
-            }
-
-    return wrapper
-
-
-class Bridge:
+class Bridge(ReviewBridge, IdentityBridge):
     def __init__(self, config_root, dialog=None, model_root=None):
         self._config = Path(config_root)
         self._config.mkdir(parents=True, exist_ok=True)
         self._settings_file = self._config / "settings.json"
+        self._settings_lock = threading.RLock()
         try:
             self._settings = json.loads(self._settings_file.read_text(encoding="utf-8"))
         except (FileNotFoundError, ValueError):
@@ -55,6 +34,10 @@ class Bridge:
         self._window = None
         self._grants = {}
         self._scans = {}
+        self._review_scans = {}
+        self._review_condition = threading.Condition()
+        self._review_active = 0
+        self._review_closing = False
         self._library_parents = {}
         self._library_deletions = {}
         self._jobs = JobManager()
@@ -70,11 +53,12 @@ class Bridge:
                 self._start_edit_task_polling()
 
     def _persist(self):
-        temp = self._settings_file.with_suffix(".tmp")
-        temp.write_text(
-            json.dumps(self._settings, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
-        temp.replace(self._settings_file)
+        with self._settings_lock:
+            temp = self._settings_file.with_suffix(".tmp")
+            temp.write_text(
+                json.dumps(self._settings, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            temp.replace(self._settings_file)
 
     def _pick(self, kind):
         if self._dialog:
@@ -229,19 +213,20 @@ class Bridge:
             if self._lib:
                 self._lib.close()
             self._lib = new_library
-        prior = self._settings.get("recent_libraries", [])
-        if self._settings.get("library"):
-            prior = [self._settings["library"], *prior]
-        seen = {str(root).casefold()}
-        recent = [str(root)]
-        for path in prior:
-            key = str(Path(path).resolve()).casefold()
-            if key not in seen:
-                seen.add(key)
-                recent.append(str(Path(path).resolve()))
-        self._settings["library"] = str(root)
-        self._settings["recent_libraries"] = recent
-        self._persist()
+        with self._settings_lock:
+            prior = self._settings.get("recent_libraries", [])
+            if self._settings.get("library"):
+                prior = [self._settings["library"], *prior]
+            seen = {str(root).casefold()}
+            recent = [str(root)]
+            for path in prior:
+                key = str(Path(path).resolve()).casefold()
+                if key not in seen:
+                    seen.add(key)
+                    recent.append(str(Path(path).resolve()))
+            self._settings["library"] = str(root)
+            self._settings["recent_libraries"] = recent
+            self._persist()
         self._start_edit_task_polling()
         return {"path": str(root), "recovery": self._lib.recovery}
 
@@ -306,17 +291,18 @@ class Bridge:
         root = Path(path).resolve()
         if self._lib and self._lib.root == root:
             raise ValueError("当前照片库不能从最近记录移除，请先切换")
-        self._settings["recent_libraries"] = [
-            p
-            for p in self._settings.get("recent_libraries", [])
-            if Path(p).resolve() != root
-        ]
-        if (
-            self._settings.get("library")
-            and Path(self._settings["library"]).resolve() == root
-        ):
-            self._settings.pop("library")
-        self._persist()
+        with self._settings_lock:
+            self._settings["recent_libraries"] = [
+                p
+                for p in self._settings.get("recent_libraries", [])
+                if Path(p).resolve() != root
+            ]
+            if (
+                self._settings.get("library")
+                and Path(self._settings["library"]).resolve() == root
+            ):
+                self._settings.pop("library")
+            self._persist()
         return True
 
     @api
@@ -348,7 +334,8 @@ class Bridge:
 
     @api
     def get_settings(self):
-        return {**self._settings, "library_available": bool(self._lib)}
+        with self._settings_lock:
+            return {**self._settings, "library_available": bool(self._lib)}
 
     @api
     def choose_photoshop(self):
@@ -356,26 +343,28 @@ class Bridge:
         if not path:
             return None
         exe = validate_executable(path)
-        self._settings["photoshop"] = str(exe)
-        self._persist()
+        with self._settings_lock:
+            self._settings["photoshop"] = str(exe)
+            self._persist()
         return str(exe)
 
     @api
     def save_settings(self, values):
         if set(values) - {"photoshop", "thumbnail_size"}:
             raise PathNotGranted("照片库须通过文件夹选择窗口设置")
-        if "photoshop" in values:
-            self._settings["photoshop"] = (
-                str(validate_executable(values["photoshop"]))
-                if values["photoshop"]
-                else ""
-            )
-        if "thumbnail_size" in values:
-            self._settings["thumbnail_size"] = max(
-                80, min(720, int(values["thumbnail_size"]))
-            )
-        self._persist()
-        return self._settings
+        with self._settings_lock:
+            if "photoshop" in values:
+                self._settings["photoshop"] = (
+                    str(validate_executable(values["photoshop"]))
+                    if values["photoshop"]
+                    else ""
+                )
+            if "thumbnail_size" in values:
+                self._settings["thumbnail_size"] = max(
+                    80, min(720, int(values["thumbnail_size"]))
+                )
+            self._persist()
+            return dict(self._settings)
 
     @api
     def list_activities(self):
@@ -395,7 +384,8 @@ class Bridge:
 
     @api
     def list_people(self, activity_id):
-        return self._library().catalog.people(activity_id)
+        return [{k:v for k,v in p.items() if k != 'embedding'}
+                for p in self._library().catalog.people(activity_id)]
 
     @api
     def list_photos(self, filters):
@@ -461,6 +451,14 @@ class Bridge:
         ).result()
 
     @api
+    def get_compare_preview(self, photo_id, scan_id=None, source="auto", original=False):
+        library = None if scan_id else self._library()
+        return self._previews.submit(
+            compare_reads.get_compare_preview,
+            library, self._scans, photo_id, scan_id, source, original,
+        ).result()
+
+    @api
     def get_photo_details(self, photo_id, scan_id=None):
         library = None if scan_id else self._library()
         return self._previews.submit(
@@ -474,8 +472,13 @@ class Bridge:
         if not scanned or any(i not in scanned for i in photo_ids):
             raise ValueError("来源照片已失效，请重新扫描")
         groups = [scanned[i] for i in dict.fromkeys(photo_ids)]
+        def work(cancel, progress):
+            from .services import imports
+            source_reviews.restore(self, scan_id, cancel)
+            review = source_reviews.snapshot(self, scan_id, internal=True)
+            return imports.import_groups(lib, groups, activity, formats, cancel, progress, review)
         return self._submit(
-            "导入照片", lambda c, p: lib.import_groups(groups, activity, formats, c, p)
+            "导入照片", work
         )
 
     @api
@@ -506,7 +509,7 @@ class Bridge:
             lib._ready()
             if not any(a["id"] == activity_id for a in lib.catalog.activities()):
                 raise ValueError("活动不存在")
-            return lib.catalog.add_person(activity_id, name)
+            return {k:v for k,v in lib.catalog.add_person(activity_id, name).items() if k != 'embedding'}
 
     @api
     def delete_people(self, person_ids):
@@ -767,6 +770,9 @@ class Bridge:
         return self._jobs.cancel_task(task_id)
 
     def _close(self):
+        with self._review_condition:
+            self._review_closing = True
+            self._review_condition.wait_for(lambda: self._review_active == 0)
         self._stop_edit_task_polling()
         self._jobs.close()
         self._previews.shutdown(wait=True)

@@ -17,7 +17,7 @@ def start():
     bridge=Bridge(root,model_root=resource_root()/'models')
     window=webview.create_window(f'洗衣机管理器 v{__version__}',str(resource_root()/'pianji'/'ui'/'index.html'),js_api=bridge,width=1440,height=960,min_size=(1040,720),background_color='#151619',text_select=False,zoomable=False)
     bridge._window=window
-    cleanup=bind_window_motion(window,bridge._close)
+    cleanup=bind_window_motion(window,bridge._close,bridge._confirm_review_close)
     try: webview.start(gui='edgechromium',storage_path=str(root/'webview'),private_mode=True,debug=False,icon=str(resource_root()/'pianji/ui/lumix.ico'))
     finally:
         cleanup()

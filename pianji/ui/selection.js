@@ -10,7 +10,7 @@ export function setupSelection(refreshInspector){
     const l=Math.max(r.left,r.left+left-drag.grid.scrollLeft),t=Math.max(r.top,r.top+top-drag.grid.scrollTop);
     Object.assign(drag.box.style,{left:l+'px',top:t+'px',width:Math.max(0,Math.min(r.right,r.left+right-drag.grid.scrollLeft)-l)+'px',height:Math.max(0,Math.min(r.bottom,r.top+bottom-drag.grid.scrollTop)-t)+'px'});
     const chosen=selected();chosen.clear();if(drag.additive)drag.before.forEach(id=>chosen.add(id));
-    for(const c of drag.cards)if(c.x<right&&c.x+c.width>left&&c.y<bottom&&c.y+c.height>top)chosen.add(c.id);
+    for(const c of drag.cards)if(c.x<right&&c.x+c.width>left&&c.y<bottom&&c.y+c.height>top)c.ids.forEach(id=>chosen.add(id));
     syncSelection();
   }
   function scroll(){
@@ -39,7 +39,7 @@ export function setupSelection(refreshInspector){
     if(!drag.active){
       if(Math.hypot(e.clientX-drag.ox,e.clientY-drag.oy)<6)return;
       const r=drag.rect,sx=drag.grid.scrollLeft,sy=drag.grid.scrollTop;
-      drag.cards=[...drag.grid.querySelectorAll('.photo')].map(card=>{const c=card.getBoundingClientRect();return {id:card.dataset.id,x:c.left-r.left+sx,y:c.top-r.top+sy,width:c.width,height:c.height}});
+      drag.cards=[...drag.grid.querySelectorAll('.photo,.stack-card')].map(card=>{const c=card.getBoundingClientRect();return {ids:card.dataset.members?JSON.parse(card.dataset.members):[card.dataset.id],x:c.left-r.left+sx,y:c.top-r.top+sy,width:c.width,height:c.height}});
       drag.active=true;drag.box=document.createElement('div');drag.box.className='selection-marquee';document.body.append(drag.box);drag.grid.setPointerCapture(e.pointerId);raf=requestAnimationFrame(scroll);
     }
     e.preventDefault();drag.dirty=true;

@@ -8,6 +8,8 @@ export const {
   basePhotos,
   sourceDirs,
   visible,
+  scopedPhotos,
+  visibleStacks,
   libraryFolderMode,
   libraryFolders,
   folderPaths,

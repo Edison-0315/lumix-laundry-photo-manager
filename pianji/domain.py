@@ -21,6 +21,7 @@ class PhotoGroup:
     captured_at: Optional[str]
     files: list[FileAsset]
     error: Optional[str] = None
+    camera_id: Optional[str] = None
 
 @dataclass
 class PreviewResult:

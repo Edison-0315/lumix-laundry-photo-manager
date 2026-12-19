@@ -14,6 +14,7 @@ import { preview, invalidateLibraryPreviews } from "../previews.js";
 import { openViewer, updatePhotoThumbnail } from "../gallery.js";
 import { setSidebarScene } from "../sidebar-motion.js";
 import { confirmAction } from "../core/modal.js";
+import { photoIdentitiesSection } from './identities.js';
 
 export function createInspector({ refresh, start, editTasks }) {
   let inspectorRevision = 0;
@@ -131,6 +132,7 @@ export function createInspector({ refresh, start, editTasks }) {
         if (rev === inspectorRevision) fillDetails({});
       });
     if (state.view === "library") {
+      add('来源活动',state.activities.find(a=>a.id===p.activity_id)?.name||'活动');
       add(
         "人物",
         state.people.find((person) => person.id === p.person_id)?.name ||
@@ -146,6 +148,9 @@ export function createInspector({ refresh, start, editTasks }) {
         add("PS请求", p.opened_at.slice(0, 16).replace("T", " "));
     }
     box.append(dl);
+    if(state.view==='library'){
+      const identities=photoIdentitiesSection(p,refresh);if(identities)box.append(identities);
+    }
     if (p.error || p.missing)
       box.append(
         el(
