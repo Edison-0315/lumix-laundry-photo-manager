@@ -71,6 +71,24 @@ class FaceEngine:
                 result.faces.append(Face(row[:4].tolist(),float(row[-1]),normalized(vec)))
         return result
 
+def _active_face_result(lib,photo_id,result):
+    ignored_rows=lib.catalog.rows('SELECT box FROM photo_faces WHERE photo_id=? AND COALESCE(ignored,0)=1 AND box IS NOT NULL',(photo_id,))
+    if not ignored_rows or len(result.image_size)!=2: return result
+    from .services.identities import _detected_box,_overlap
+    ignored_boxes=[]
+    for row in ignored_rows:
+        try:
+            b=json.loads(row['box'])
+            if isinstance(b,list) and len(b)==4: ignored_boxes.append(b)
+        except (TypeError,ValueError): continue
+    if not ignored_boxes: return result
+    kept=[]
+    for face in result.faces:
+        norm=_detected_box(face.box,result.image_size)
+        if norm is not None and any(_overlap(norm,ib)>=.35 for ib in ignored_boxes): continue
+        kept.append(face)
+    return FaceResult(kept,list(result.image_size))
+
 def classify_activity(lib,activity_id,engine,cancel=lambda:False,progress=lambda n,t,m:None,photo_ids=None):
     report={'classified':0,'skipped':0,'errors':[],'cancelled':False}
     with lib.lock:
@@ -88,12 +106,13 @@ def classify_activity(lib,activity_id,engine,cancel=lambda:False,progress=lambda
                 from .services.identities import record_detection
                 record_detection(lib,p['id'],result)
                 if p['manual_person']: report['skipped']+=1; continue
-                decision,ident=choose_person(result,known)
+                effective=_active_face_result(lib,p['id'],result)
+                decision,ident=choose_person(effective,known)
                 if decision in ('group','unclassified'): ident=next(person['id'] for person in people if person['role']==decision)
                 if decision=='new':
                     names={person['name'] for person in people}; index=1
                     while f'人物{index:02d}' in names: index+=1
-                    person=lib.catalog.add_person(activity_id,f'人物{index:02d}',embedding=normalized(subjects(result)[0].embedding).tolist())
+                    person=lib.catalog.add_person(activity_id,f'人物{index:02d}',embedding=normalized(subjects(effective)[0].embedding).tolist())
                     ident=person['id']
                 moved=lib.set_person([p['id']],ident,manual=False)
                 if moved['errors']: report['errors']+=moved['errors']

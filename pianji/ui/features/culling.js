@@ -320,7 +320,7 @@ export function createCullingController({ refresh, render, renderInspector }) {
   }
   function saveFilter() {
     const m = modal('保存当前筛选'), name = field(m.content, '筛选名称'); name.setAttribute('aria-label','筛选名称'); name.maxLength = 200;
-    m.content.append(el('p','small muted','保存评分、分组与浏览条件，临时选择和来源文件夹不会保存。'));
+    m.content.append(el('p','small muted','跨照片库保存通用筛选条件（评分、分组、格式等），临时选择和来源文件夹不会保存。若仅针对当前照片库的活动/人物，推荐使用左侧「智能相册」。'));
     m.submit('保存', async () => {
       if (!name.value.trim()) throw Error('请输入筛选名称');
       const item = {id:crypto.randomUUID(),name:name.value.trim()};
@@ -360,7 +360,9 @@ export function createCullingController({ refresh, render, renderInspector }) {
     bar.append(selectControl('batch-rating','所选评分',[['','批量评分'],...Array.from({length:6},(_,n)=>[String(n),n?n+' 星':'清除评分'])],e=>{const value=e.target.value;e.target.value='';if(value!=='')safe(()=>rateSelection(Number(value)))()}));
     add('merge-stack','合并为组',()=>editStack('merge'));add('stack-prev','上一组',()=>stepStack(-1));add('stack-next','下一组',()=>stepStack(1));add('remove-stack','移出所选',()=>editStack('remove'));add('cover-stack','设为封面',()=>editStack('cover'));add('dissolve-stack','解散候选组',()=>editStack('dissolve'));
     bar.append(selectControl('saved-review-filters','保存筛选',[['','加载筛选']],e=>{const filter=state.savedReviewFilters.find(f=>f.id===e.target.value);e.target.value='';if(filter)safe(()=>loadFilter(filter))()}));
-    add('save-review-filter','保存筛选',saveFilter);add('manage-review-filters','管理筛选',manageFilters);
+    const saveFilterBtn=add('save-review-filter','保存筛选',saveFilter);
+    saveFilterBtn.title='保存跨照片库通用的筛选条件；仅针对当前库请使用左侧「智能相册」';
+    add('manage-review-filters','管理筛选',manageFilters);
     const status=el('span','small muted');status.id='review-status';status.setAttribute('role','status');bar.append(status);
     add('review-retry','重试保存',retry);attachToolGlass(bar);$('#gallery').before(bar);
   }

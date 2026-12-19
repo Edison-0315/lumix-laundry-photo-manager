@@ -126,6 +126,19 @@ def _target(parent, label):
     raise ValueError('请选择其他目录')
 
 
+def _check_space(dest, needed_bytes):
+    try:
+        free = shutil.disk_usage(dest).free
+    except OSError:
+        return
+    margin = min(needed_bytes // 20, 64 * 1024 * 1024) + 8 * 1024 * 1024
+    required = needed_bytes + margin
+    if free < required:
+        need_mb = required / (1024 * 1024)
+        free_mb = free / (1024 * 1024)
+        raise ValueError(f'目标磁盘可用空间不足（约需 {need_mb:.1f} MB，当前可用 {free_mb:.1f} MB），请更换目录或清理空间')
+
+
 def _copy(source, target, sha):
     target.parent.mkdir(parents=True, exist_ok=True)
     with source.open('rb') as src, target.open('xb') as dst:
@@ -143,7 +156,7 @@ def _validate(db):
         raise ValueError('库内存在未完成的文件操作')
 
 
-def backup(lib, parent, full, blocked=()):
+def backup(lib, parent, full, blocked=(), cancel=lambda: False, progress=lambda n, t, m: None, meta_out=None):
     parent = _parent(lib, parent, blocked)
     target = _target(parent, '完整备份' if full else '管理数据备份')
     with lib.lock, lib.journal.access.read(), tempfile.TemporaryDirectory(dir=parent) as tmp:
@@ -158,19 +171,38 @@ def backup(lib, parent, full, blocked=()):
             db.execute('PRAGMA journal_mode=DELETE')
             _validate(db)
             rows = _inventory(db)
+        needed = data.stat().st_size if data.is_file() else 0
+        if full:
+            for _, _, value, _ in rows:
+                p = _managed(lib.root, value)
+                if p.is_file():
+                    needed += p.stat().st_size
+        _check_space(parent, needed)
         hashes = []
+        changed = 0
+        total = max(1, len(rows))
         if full:
             (stage/'files').mkdir()
         for index, (_, _, value, stored) in enumerate(rows):
+            if cancel():
+                raise InterruptedError('已取消备份')
             path = _managed(lib.root, value)
-            sha = digest(path) if full or path.exists() else stored
+            exists = path.exists()
+            sha = digest(path) if full or exists else stored
+            if exists and sha != stored:
+                changed += 1
             if full:
                 _copy(path, stage/'files'/str(index), sha)
             hashes.append(sha)
+            progress(index + 1, total, '正在备份照片库')
+        if cancel():
+            raise InterruptedError('已取消备份')
         manifest = dict(format='lumix-1', root=str(lib.root), full=full,
-                        database=digest(data), hashes=hashes)
+                        database=digest(data), hashes=hashes, changed=changed)
         (stage/'backup.json').write_text(json.dumps(manifest,ensure_ascii=False),encoding='utf8')
         stage.rename(target)
+        if isinstance(meta_out, dict):
+            meta_out.update(path=str(target), count=len(rows), changed=changed, bytes=needed)
     return str(target)
 
 
@@ -228,7 +260,7 @@ def _receipt_issues(lib, db, rows):
             yield f'缺少回收站归属凭证，保留文件 · {path}'
 
 
-def restore(lib, folder, parent, blocked=()):
+def restore(lib, folder, parent, blocked=(), cancel=lambda: False, progress=lambda n, t, m: None):
     folder = Path(folder).resolve(strict=True)
     parent = _parent(lib, parent, [*blocked,folder])
     target = _target(parent, '恢复的照片库')
@@ -247,6 +279,8 @@ def restore(lib, folder, parent, blocked=()):
         if not manifest['full']:
             with lib.catalog.connect() as current:
                 for _,_,value,_ in _inventory(current):
+                    if cancel():
+                        raise InterruptedError('已取消恢复')
                     path = _managed(lib.root, value)
                     if path.is_file():
                         existing[digest(path)] = path
@@ -256,18 +290,30 @@ def restore(lib, folder, parent, blocked=()):
             rows = _inventory(db)
             if len(rows) != len(manifest['hashes']):
                 raise ValueError('备份文件清单不完整')
-            _rebase(db, old, target)
-            keys = _trash_keys(db)
-            receipts = {}
-            for index, (table,asset,value,stored) in enumerate(rows):
+            needed = data.stat().st_size if data.is_file() else 0
+            sources = []
+            for index, (_, _, value, _) in enumerate(rows):
                 sha = manifest['hashes'][index]
-                source = (checked_path(folder,folder/'files'/str(index)) if manifest['full']
+                source = (checked_path(folder, folder/'files'/str(index)) if manifest['full']
                           else existing.get(sha))
                 if not source or not source.is_file():
                     raise ValueError(f'缺少匹配的照片或工程 · {value}')
+                needed += source.stat().st_size
+                sources.append(source)
+            _check_space(parent, needed)
+            _rebase(db, old, target)
+            keys = _trash_keys(db)
+            receipts = {}
+            total = max(1, len(rows))
+            for index, (table,asset,value,stored) in enumerate(rows):
+                if cancel():
+                    raise InterruptedError('已取消恢复')
+                sha = manifest['hashes'][index]
+                source = sources[index]
                 relative = Path(value).relative_to(old)
                 copied = _managed(stage,stage/relative)
                 _copy(source, copied, sha)
+                progress(index + 1, total, '正在恢复照片库')
                 key = keys.get((table,asset))
                 if key and relative.is_relative_to(Path('.片集')/'回收站'/key[3]) and sha == stored:
                     # Only this verified copy has a new ownership proof. Its identity

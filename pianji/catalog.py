@@ -106,8 +106,14 @@ class Catalog:
         rows=self.rows(sql+' ORDER BY captured_at, photos.rowid',args)
         from .catalog_identities import attach_photo_ids
         attach_photo_ids(self,rows)
-        for p in rows:
-            p['assets']=self.assets(p['id'])
+        indexed={p['id']:p for p in rows}
+        for p in rows: p['assets']=[]
+        ids=list(indexed)
+        for offset in range(0,len(ids),400):
+            batch=ids[offset:offset+400]
+            marks=','.join('?' for _ in batch)
+            for asset in self.rows(f'SELECT * FROM assets WHERE photo_id IN ({marks}) ORDER BY rowid',batch):
+                indexed[asset['photo_id']]['assets'].append(asset)
         from .catalog_export_versions import attach_photos
         attach_photos(self,rows)
         return rows

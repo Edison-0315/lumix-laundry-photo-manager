@@ -34,5 +34,7 @@ def test_packaged_manifest():
     for entry in manifest['models']:
         assert hashlib.sha256((resources/'models'/entry['filename']).read_bytes()).hexdigest()==entry['sha256']
         assert (resources/'models'/entry['license']).is_file()
-    forbidden={'.venv','venv','photo-manager-venv','tests','__pycache__','.git','portrait-a.jpg','catalog.sqlite3','settings.json'}
+    forbidden={'.venv','venv','photo-manager-venv','tests','__pycache__','.git','portrait-a.jpg','catalog.sqlite3','settings.json',
+               'superpowers','MACOS_MIGRATION.md','新版界面-真实浏览接入.md','Antigravity-1.0审查报告.md','Codex-1.0审查报告.md','1.0.0-收口清单.md'}
     assert not any(p.name in forbidden for p in root.rglob('*'))
+    assert (root/'使用说明.md').is_file()

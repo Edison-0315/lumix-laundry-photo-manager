@@ -67,7 +67,7 @@ def _analyze_image(image, detector, cache_key):
     elif mean_luma < 24.0:
         reason = "画面偏暗，建议检查噪点"
     else:
-        reason = "眼部清晰" if faces else "主体清晰"
+        reason = "局部清晰度较高（仅供参考，建议 100% 核对眼部）" if faces else "主体清晰度较高（仅供参考）"
 
     return {
         "sharpness": sharpness,

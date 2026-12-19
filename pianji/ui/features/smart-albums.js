@@ -1,4 +1,5 @@
 import {state,$,el,button,error} from '../store.js';
+import {reducedMotion} from '../motion.js';
 import {api} from '../api.js';
 import {modal,field,confirmAction} from '../core/modal.js';
 import {commandMenu} from '../context-menu.js';
@@ -21,7 +22,7 @@ export function createAlbums(fields,load){
       };
       return b;
     }));
-    if(action!=='list')list.animate([{opacity:.35,transform:'translateY(3px)'},{opacity:1,transform:'none'}],{duration:180,easing:'ease-out'});
+    if(action!=='list'&&!reducedMotion())list.animate([{opacity:.35,transform:'translateY(3px)'},{opacity:1,transform:'none'}],{duration:180,easing:'ease-out'});
   }
   async function open(rules){
     const rev=state.navigationRevision;

@@ -1,24 +1,43 @@
-# LUMIX 洗衣机管理器 · Windows 0.23.0
+# LUMIX 洗衣机管理器 · Windows 0.24.0
 
 面向摄影师的本地照片管理工具。支持从存储卡和本地目录选片，按活动与人物整理照片，关联 JPEG 和 RAW，并与本机 Photoshop 配合使用。
 
-[下载 Windows 便携包](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/download/v0.23.0/LUMIX-Photo-Manager-Windows-0.23.0.zip)　·　[本版附件与校验](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/tag/v0.23.0)　·　[Windows 版本历史](https://github.com/Edison-0315/lumix-laundry-photo-manager/blob/main/docs/Windows-版本历史.md)
+[下载 Windows 便携包](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/download/v0.24.0/LUMIX-Photo-Manager-Windows-0.24.0.zip)　·　[本版附件与校验](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/tag/v0.24.0)　·　[Windows 版本历史](https://github.com/Edison-0315/lumix-laundry-photo-manager/blob/main/docs/Windows-版本历史.md)
 
-这是历史版本，供回顾或对照使用。请使用单独的照片库副本试用旧版，避免用旧版直接打开新版照片库。
+这是原版 Windows 系列的稳定版本。首次打开重要照片库前，请先做好备份。
 
 ## 本版更新
 
-- 上次照片库无法打开时显示具体原因，支持重试或切库。选片时标出库内缺失，便于进入维护找回。
-- 单张修图仅自动收取唯一匹配文件。返图按照片组分配编号，减少同名文件混淆。
-- 新恢复库重新核对回收站文件归属。旧库缺失凭证或孤立记录只报告，不擅自认领或删除。
+- 标为背景路人的人脸在重新识别时继续被忽略。清晰度提示明确建议放大核对眼部。
+- 按批读取照片与关联文件，减少大库浏览时重复打开数据库的次数。
+- 备份、恢复和返图前先核对可用空间。区分当前照片库的智能相册和可跨库复用的保存筛选。
 
 ## 快速开始
 
-1. 在 Windows 11 上下载 `LUMIX-Photo-Manager-Windows-0.23.0.zip`。完整解压到新目录，保留同目录下的 `_internal` 文件夹。
+1. 在 Windows 11 上下载 `LUMIX-Photo-Manager-Windows-0.24.0.zip`。完整解压到新目录，保留同目录下的 `_internal` 文件夹。
 2. 退出旧版，双击 `洗衣机管理器.exe`。界面依赖 Microsoft Edge WebView2 Runtime。
 3. 打开或新建本地照片库。先选择来源浏览照片，勾选后导入。导入会复制文件，存储卡上的原件保持原样。
 
 更多操作见 [使用说明](docs/使用说明.md)。
+
+## 从拍摄到返图
+
+| 环节 | 可以做什么 |
+| --- | --- |
+| 选片 | 从 SD 卡或本地文件夹浏览 JPEG 和 RAW，把不同目录勾选的照片放在同一个选片篮里。 |
+| 归类 | 按活动和人物归档，按星级和日期筛选。单独查看跨活动人物，手动纠正人脸归类。 |
+| 审片 | 比较连拍，放大眼睛检查焦点，对照原片与多版成片。 |
+| 修图 | 粘贴照片编号开始 Photoshop 队列。可暂停、跳过、插队，按活动记住导出目录。 |
+| 返图 | 优先复制当前封面或最新关联成片，选择文件夹或 ZIP，可附带原片 JPEG。 |
+| 维护 | 手动检查缺失文件，按内容找回。备份管理数据或完整库，恢复到新目录。 |
+
+## 历史宣传片
+
+[![0.12.1 更新宣传片](docs/media/update-0.12.1-preview.gif)](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/download/v0.12.1/LUMIX-Update-0.12.1-1080p60.mp4)
+
+[观看或下载完整宣传片（90.35 秒，1080p60，无音乐、无旁白）](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/download/v0.12.1/LUMIX-Update-0.12.1-1080p60.mp4)。展示真实 Windows 应用的导航、预览、窗口与文件夹动效、缩略图修复和模块架构。保留旋转融合片头并加入“更新”，片尾附 Edison-0315 与 GitHub。
+
+[查看 0.7 宣传片与工程](https://github.com/Edison-0315/lumix-laundry-photo-manager/releases/tag/v0.7.0)
 
 ## 从源码运行
 

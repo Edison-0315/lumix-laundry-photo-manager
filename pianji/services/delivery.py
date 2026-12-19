@@ -96,19 +96,37 @@ def plan(lib, ids, originals):
     return dict(files=files,missing=missing,token=token)
 
 
-def write(lib, snapshot, destination, archive, sources):
+def _check_space(dest, needed_bytes):
+    try:
+        free = shutil.disk_usage(dest).free
+    except OSError:
+        return
+    margin = min(needed_bytes // 20, 64 * 1024 * 1024) + 8 * 1024 * 1024
+    required = needed_bytes + margin
+    if free < required:
+        need_mb = required / (1024 * 1024)
+        free_mb = free / (1024 * 1024)
+        raise ValueError(f'目标磁盘可用空间不足（约需 {need_mb:.1f} MB，当前可用 {free_mb:.1f} MB），请更换文件夹或清理空间')
+
+
+def write(lib, snapshot, destination, archive, sources, cancel=lambda: False, progress=lambda n, t, m: None):
     root=Path(destination).resolve(strict=True)
     if any(root.is_relative_to(Path(p).resolve()) for p in [lib.root,*sources]):
         raise ValueError('请选择照片库和选片来源以外的文件夹')
     if not snapshot['files']:
         raise ValueError('没有可导出的文件')
+    needed=sum(size for _,_,size,_ in snapshot['files'])
+    _check_space(root, needed)
     with lib.journal.access.read(), tempfile.TemporaryDirectory(dir=root,prefix='.lumix-') as tmp:
         lib._ready()
         output=Path(tmp)/'返图'
         if not archive:
             output.mkdir()
+        total=max(1,len(snapshot['files']))
         with zipfile.ZipFile(output,'x') if archive else nullcontext() as z:
-            for path,name,size,modified in snapshot['files']:
+            for idx,(path,name,size,modified) in enumerate(snapshot['files'],1):
+                if cancel():
+                    raise InterruptedError('已取消返图导出')
                 inside(lib.root,path)
                 if path.is_symlink():
                     raise ValueError('不能导出链接文件')
@@ -122,6 +140,9 @@ def write(lib, snapshot, destination, archive, sources):
                 stat=path.stat()
                 if (stat.st_size,stat.st_mtime_ns)!=(size,modified):
                     raise ValueError('文件已更新，请重新预览')
+                progress(idx,total,'正在导出返图')
+        if cancel():
+            raise InterruptedError('已取消返图导出')
         for n in range(1,100001):
             target=root/('返图'+('' if n==1 else f' ({n})')+('.zip' if archive else ''))
             if not target.exists() and not target.is_symlink():
