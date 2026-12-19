@@ -43,4 +43,7 @@ def get_photo_details(library, scans, photo_id, scan_id=None):
         photo = library.catalog.photo(photo_id)
         for asset in photo["assets"]:
             inside(library.root, asset["path"])
-        return photo_details(photo["assets"], photo["captured_at"])
+        from .edit_tracking import tracked
+        details = photo_details(photo["assets"], photo["captured_at"])
+        details["tracked"] = tracked(library, photo)
+        return details

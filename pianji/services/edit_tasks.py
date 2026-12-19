@@ -11,6 +11,7 @@ import time
 from PIL import Image
 
 from ..domain import uid
+from . import edit_tracking
 
 
 FINAL_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
@@ -41,26 +42,32 @@ def _queue_row(library):
     return rows[0] if rows else None
 
 
-def _public_queue(row):
+def _public_queue(row, library=None):
     if not row:
         return None
     remaining = _decode(row["remaining_ids"], [])
     completed = _decode(row["completed_ids"], [])
-    return {"id": row["id"], "remaining_ids": remaining[1:], "completed_ids": completed,
+    skipped = [r["photo_id"] for r in library.catalog.rows(
+        "SELECT photo_id FROM edit_skips WHERE queue_id=? ORDER BY rowid", (row["id"],))] if library else []
+    return {"id": row["id"], "remaining_ids": remaining[1:], "completed_ids": completed, "skipped_ids": skipped,
             "remaining": len(remaining), "completed": len(completed),
-            "total": len(remaining) + len(completed)}
+            "total": len(remaining) + len(completed) + len(skipped)}
 
 
 def _public_task(row, completed=False, library=None):
     if not row:
         return None
     return {
-        **row,
+        **{k: v for k,v in row.items() if k != "edit_baseline"},
+        "paused": bool(row["paused"]),
+        "tracked": edit_tracking.tracked(library, library.catalog.photo(row["photo_id"]),
+                                         _decode(row["edit_baseline"], {})) if library else [],
+        "work_candidates": [r["path"] for r in _decode(row["work_candidates"], [])],
         "return_context": _decode(row["return_context"], {}),
         "seen_files": _decode(row["seen_files"], []),
         "candidates": _decode(row["candidates"], []),
         "completed": completed,
-        "queue": _public_queue(_queue_row(library)) if library else None,
+        "queue": _public_queue(_queue_row(library), library) if library else None,
     }
 
 
@@ -143,7 +150,9 @@ def start_edit_task(library, photo_id, export_dir, return_context, *, _queued=Fa
         # Validate before touching the photo. This keeps directory-cancel and
         # invalid-path failures from changing the selected-stage files.
         output = _validate_export_dir(library, export_dir)
+        library.sync_sidecars(photo_id)
         photo = library.catalog.photo(photo_id)
+        baseline = edit_tracking.snapshot(library, photo)
         task = {
             "singleton": 1,
             "id": uid(),
@@ -157,7 +166,7 @@ def start_edit_task(library, photo_id, export_dir, return_context, *, _queued=Fa
             "error": None,
         }
         insert = (
-            "INSERT INTO edit_task(singleton,id,photo_id,export_dir,started_at,state,return_context,seen_files,candidates,error,open_state) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO edit_task(singleton,id,photo_id,export_dir,started_at,state,return_context,seen_files,candidates,error,open_state,edit_baseline) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 task["singleton"],
                 task["id"],
@@ -170,6 +179,7 @@ def start_edit_task(library, photo_id, export_dir, return_context, *, _queued=Fa
                 task["candidates"],
                 task["error"],
                 "pending" if _queued else "opened",
+                _encode(baseline),
             ),
         )
         if photo["edited"]:
@@ -237,7 +247,7 @@ def set_export_directory(library, activity_id, export_dir):
                 directories[activity_id] = str(output)
                 db.execute("UPDATE edit_queue SET export_dirs=? WHERE singleton=1", (_encode(directories),))
             if is_current:
-                db.execute("UPDATE edit_task SET export_dir=?,started_at=?,seen_files=?,candidates='[]',state='watching',error=NULL WHERE singleton=1",
+                db.execute("UPDATE edit_task SET export_dir=?,started_at=?,seen_files=?,candidates='[]',work_candidates='[]',state='watching',error=NULL WHERE singleton=1",
                            (str(output), time.time(), _encode(receipts)))
         return get_export_directory(library, activity_id)
 
@@ -286,7 +296,7 @@ def _activate_next(library):
         return {"id": queue["id"], "photo_id": ident, "state": "error",
                 "error": str(error), "open_state": "pending", "export_dir": "",
                 "return_context": _decode(queue["return_context"], {}),
-                "queue": _public_queue(queue), "candidates": [], "seen_files": []}
+                "queue": _public_queue(queue,library), "candidates": [], "seen_files": []}
 
 
 def claim_pending_open(library):
@@ -294,7 +304,7 @@ def claim_pending_open(library):
         library._ready()
         current_edit_task(library)
         task = _task_row(library)
-        if not task or task["open_state"] != "pending":
+        if not task or task["paused"] or task["open_state"] != "pending":
             return None
         try:
             _validate_export_dir(library, task["export_dir"])
@@ -326,6 +336,8 @@ def prepare_retry(library):
     with library.lock:
         library._ready()
         current = current_edit_task(library)
+        if current and (current.get("paused") or current["state"]=="needs_work_confirmation"):
+            raise ValueError("请先恢复队列或核对工程归属")
         if current and current["state"] == "needs_confirmation":
             raise ValueError("请先选择成片，或在选择窗口中点“都不收取，继续等待”")
         with library.catalog.connect() as db:
@@ -408,7 +420,7 @@ def _complete_task(library, task, path):
         "photo_id": task["photo_id"],
         "return_context": _decode(task["return_context"], {}),
         "collected_path": str(path),
-        "queue": _public_queue(_queue_row(library)),
+        "queue": _public_queue(_queue_row(library),library),
     }
 
 
@@ -419,6 +431,8 @@ def _queue_names(library):
         return {}
     ids = _decode(queue["completed_ids"], []) + _decode(queue["remaining_ids"], [])
     names = {}
+    for item in library.catalog.rows("SELECT * FROM edit_skips WHERE queue_id=?", (queue["id"],)):
+        names.setdefault(item["stem"].casefold(), set()).add(item["photo_id"])
     for start in range(0, len(ids), 500):
         chunk = ids[start:start + 500]
         marks = ",".join("?" for _ in chunk)
@@ -446,6 +460,8 @@ def collect_edit_task(library, stable_sizes):
         task = _task_row(library)
         if not task:
             return current
+        if task["paused"] or task["state"] == "needs_work_confirmation":
+            return current
         if task["open_state"] != "opened":
             try:
                 _validate_export_dir(library, task["export_dir"])
@@ -458,6 +474,7 @@ def collect_edit_task(library, stable_sizes):
             library.sync_sidecars(task["photo_id"])
             seen = _decode(task["seen_files"], [])
             work_files = []
+            work_candidates = []
             finals = []
             names = None
             conflict = None
@@ -475,15 +492,16 @@ def collect_edit_task(library, stable_sizes):
                     continue
                 if suffix not in WORK_SUFFIXES | FINAL_SUFFIXES:
                     continue
-                if batch and names is None:
+                check_owner = batch or (suffix in WORK_SUFFIXES and current.get("queue"))
+                if check_owner and names is None:
                     names = _queue_names(library)
-                owners = _matching_owners(names, path) if batch else {task["photo_id"]}
+                owners = _matching_owners(names, path) if check_owner else {task["photo_id"]}
                 if owners and task["photo_id"] not in owners:
                     conflict = f"{path.name} 对应队列中的其他照片，已留在导出目录。请导出当前照片。"
                     continue
                 if suffix in WORK_SUFFIXES:
                     if len(owners) != 1:
-                        conflict = f"{path.name} 无法确定工程归属，已保留在导出目录。"
+                        work_candidates.append(receipt)
                         continue
                     work_files.append((path, receipt))
                 elif suffix in FINAL_SUFFIXES:
@@ -496,6 +514,11 @@ def collect_edit_task(library, stable_sizes):
                 after = path.stat()
                 if (after.st_size, after.st_mtime_ns) != (receipt['size'], receipt['mtime_ns']):
                     unstable_final = True
+            if work_candidates:
+                with library.catalog.connect() as db:
+                    db.execute("UPDATE edit_task SET state='needs_work_confirmation', work_candidates=?,seen_files=?,error=NULL WHERE id=?",
+                               (_encode(work_candidates), _encode(seen), task["id"]))
+                return current_edit_task(library)
             if not unstable_final and (len(finals) > 1 or ambiguous):
                 return _update_task(
                     library,
@@ -524,7 +547,7 @@ def ignore_edit_candidates(library, task_id):
     with library.lock:
         library._ready()
         task = _task_row(library)
-        if not task or task["id"] != task_id or task["state"] != "needs_confirmation":
+        if not task or task["paused"] or task["id"] != task_id or task["state"] != "needs_confirmation":
             raise ValueError("修图任务已变化，请重新核对成片")
         return _update_task(library, state="watching", candidates=[], error=None)
 
@@ -535,7 +558,7 @@ def confirm_edit_candidate(library, path, task_id=None):
         task = _task_row(library)
         if not task:
             raise ValueError("当前没有待确认的修图任务")
-        if task["state"] != "needs_confirmation" or (task_id and task["id"] != task_id):
+        if task["paused"] or task["state"] != "needs_confirmation" or (task_id and task["id"] != task_id):
             raise ValueError("当前任务没有待确认的成片")
         selected = _inside(task["export_dir"], path)
         candidates = _decode(task["candidates"], [])

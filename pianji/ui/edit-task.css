@@ -30,6 +30,22 @@ main:has(> .edit-task-status:not([hidden])) > #gallery { padding-bottom: 24px; }
 .queue-photo-state { float: right; }
 .edit-task-queue .queue-current { background: #e9bb7014; color: var(--accent); }
 .edit-task-queue .queue-done .queue-photo-state { color: #a5cfb2; }
+.edit-task-queue { max-height: min(27vh, 206px); overflow: auto; scrollbar-gutter: stable; overscroll-behavior: contain; padding-inline: 2px; list-style:none; }
+.edit-task-queue li { display:flex; gap:8px; align-items:center; min-height:32px; }
+.edit-task-queue .queue-photo-name { flex:1; min-width:0; max-width:none; color:var(--text); }
+.queue-waiting { transition:transform 165ms var(--ease-fluid), background-color 160ms; }
+.queue-waiting:hover { background:#ffffff08; }
+.queue-waiting.moving { position:relative; z-index:1; background:#434348; box-shadow:0 5px 15px #0005; transition:none; }
+.queue-waiting .queue-grip { color:var(--muted); font-size:18px; cursor:grab; padding:3px 7px; touch-action:none; user-select:none; }
+.moving .queue-grip { cursor:grabbing; }
+.edit-task-queue .queue-waiting button { min-height:27px; padding:3px 8px; font-size:11px; }
+.edit-files { display:grid; gap:5px; margin-block:6px; min-width:0; }
+.edit-file { display:flex; align-items:baseline; flex-wrap:wrap; justify-content:space-between; gap:2px 12px; font-size:11px; }
+.edit-file span:first-child { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.queue-insert { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.queue-insert button { padding-inline:5px; font-size:12px; }
+@media (max-width:1110px){.queue-waiting .queue-photo-state {display:none}}
+@media(prefers-reduced-motion:reduce){.queue-waiting { transition:none; }}
 
 .edit-task-copy {
   min-width: 0;
@@ -140,6 +156,20 @@ main:has(> .edit-task-status:not([hidden])) > #gallery { padding-bottom: 24px; }
   padding: 5px 8px;
   font-size: 12px;
 }
+
+.edit-task-actions.queue-toolbar {
+  position: sticky;
+  top: -18px;
+  z-index: 2;
+  margin: -18px -18px 14px;
+  padding: 12px 16px;
+  background: #292c32fa;
+  border-bottom: 1px solid #ffffff12;
+  gap: 6px;
+}
+.queue-toolbar button:first-child { color: var(--accent); border-color: #e6c18b45; }
+.queue-toolbar button { transition: background-color .16s, transform .15s var(--ease-fluid); }
+.queue-toolbar button:active { transform:scale(.965); }
 
 .edit-candidate {
   display: block;

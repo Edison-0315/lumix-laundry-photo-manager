@@ -101,18 +101,24 @@ export function openLookup(editTasks){
   const selected=new Set(),activities=new Map(state.activities.map(a=>[a.id,a.name]));
   const people=new Map([...state.allPeople,...state.people].map(p=>[p.id,p.name]));
   let ordered=[],report='';
-  const submit=m.submit('确认送修',async()=>{
+  const task=state.editTask;
+  const adding=task?.queue&&window.pywebview?.api?.add_edit_photos;
+  async function send(position){
     if(library!==state.settings.library||state.view!=='library')throw Error('照片库已切换，请重新查找');
-    if(state.editTask)throw Error('请先完成或结束当前修图队列');
+    if(task?.id!==state.editTask?.id)throw Error('队列已变化，请重新查找');
     const chosen=ordered.filter(p=>selected.has(p.id));
     if(!chosen.length||chosen.some(p=>!state.photos.some(row=>row.id===p.id)))throw Error('照片已变化，请重新查找');
-    if(!await editTasks.startPhotos(chosen))throw Error('未启动修图，已保留查找结果');
-  });
+    const result=adding?await editTasks.addPhotos(chosen,position,task):await editTasks.startPhotos(chosen);
+    if(!result)throw Error('已取消，保留查找结果');
+  }
+  const next=adding?m.submit('下一张修',()=>send('next')):null;
+  if(next)next.className='outline';
+  const submit=m.submit(adding?'追加到队尾':'确认送修',()=>send('tail'));
   const results=resultList(m,null,selected,()=>{
     summary.textContent=report;
-    submit.textContent='确认送修 · '+selected.size+' 张';
-    submit.disabled=!selected.size||Boolean(state.editTask)||state.busy;
-    if(state.editTask)m.err.textContent='当前已有修图任务，请结束后再送修。';
+    if(!adding)submit.textContent='确认送修 · '+selected.size+' 张';
+    submit.disabled=!selected.size||(!adding&&Boolean(state.editTask))||state.busy;
+    if(next)next.disabled=submit.disabled;
   });
   function search(){
     results.clear();selected.clear();m.err.textContent='';

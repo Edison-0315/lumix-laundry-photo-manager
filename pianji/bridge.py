@@ -11,7 +11,7 @@ from .review_bridge import ReviewBridge
 from .pick_bridge import PickBridge
 from . import source_reviews
 from .domain import uid
-from .services import source, photo_reads, edit_tasks, compare_reads
+from .services import source, photo_reads, edit_tasks, compare_reads, queue_controls
 from .library import Library
 from .previews import PreviewCache
 from .jobs import JobManager
@@ -606,6 +606,51 @@ class Bridge(ExportWorkflowBridge, ReviewBridge, IdentityBridge, PickBridge):
     @api
     def get_edit_task(self):
         return edit_tasks.current_edit_task(self._library())
+
+    @api
+    def pause_edit_queue(self, task_id, paused):
+        result = queue_controls.pause(self._library(), task_id, paused)
+        if not paused:
+            self._start_edit_task_polling()
+        return result
+
+    @api
+    def add_edit_photos(self, task_id, ids, position):
+        lib = self._library()
+        _, activities = queue_controls.pending_additions(lib,task_id,ids)
+        directories = {}
+        for aid, previous in activities.items():
+            if not previous:
+                selected = self._pick("export_folder")
+                if not selected:
+                    return None
+                directories[aid] = selected
+        if lib is not self._lib:
+            raise ValueError("照片库已切换，请重试")
+        return queue_controls.enqueue(lib,task_id,ids,position,directories)
+
+    @api
+    def reorder_edit_queue(self, task_id, waiting):
+        return queue_controls.arrange(self._library(),task_id,waiting)
+
+    @api
+    def remove_edit_photo(self, task_id, photo_id):
+        return queue_controls.remove(self._library(),task_id,photo_id)
+
+    @api
+    def skip_edit_photo(self, task_id):
+        from . import edit_workflow_bridge
+        lib = self._library()
+        self._stop_edit_task_polling()
+        try:
+            result = queue_controls.skip(lib, task_id)
+            return edit_workflow_bridge.advance_result(self,lib,result,opener=open_in_photoshop)
+        finally:
+            self._start_edit_task_polling()
+
+    @api
+    def confirm_edit_project(self, task_id, path=None):
+        return queue_controls.project(self._library(),task_id,path)
 
     @api
     def continue_edit_task(self):

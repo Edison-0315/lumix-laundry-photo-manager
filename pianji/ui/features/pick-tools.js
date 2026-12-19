@@ -50,6 +50,7 @@ export function setupPickTools({render,renderInspector,editTasks}){
   return {sync,selection,menu:{
     basket:()=>openBasket(renderInspector),
     lookup:()=>openLookup(editTasks),
+    enqueue:(rows,position,task)=>editTasks.addPhotos(rows,position,task),
     edit:rows=>editTasks.startPhotos(rows)
   }};
 }

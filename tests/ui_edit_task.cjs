@@ -49,7 +49,7 @@ const server = http.createServer((req, res) => {
       text: node.textContent.replace(/\s+/g, ' ').trim(),
     }))), [
       {step:'prepare', current:false, done:true, text:'1原片已整理已移到已修原片，并已在 Photoshop 中打开。'},
-      {step:'edit', current:true, done:false, text:'2完成修图与工程保存可继续在 Photoshop 中调整；PSD、TIFF 和 XMP 会随本次任务收取。'},
+      {step:'edit', current:true, done:false, text:'2保存工程同名 PSD、PSB 或 TIFF 自动收取。仅跟踪 RAW 旁的 XMP。'},
       {step:'export', current:false, done:false, text:'3导出一张成片导出 JPEG、PNG 或 WebP 到指定目录，应用会自动收取。'},
     ]);
     assert.ok(await page.locator('#edit-task-status [data-edit-step]').evaluateAll(nodes => nodes.every(node => node.getBoundingClientRect().width >= 240)));

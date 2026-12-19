@@ -46,6 +46,7 @@ const server=http.createServer((req,res)=>{const file=path.resolve(root,'.'+new 
   assert(await p.evaluate(()=>fixture.queueMotion),'only real advancement animates the current summary');
   await bar.getByRole('button',{name:/展开修图详情/}).click();
   assert.deepEqual(await bar.locator('.edit-task-queue li').allTextContents(),['LUMIX_0已收取成片','LUMIX_1正在修图','LUMIX_2等待修图']);
+  await require('./helpers/queue-controls.cjs')(p,bar);
   assert.deepEqual(errors,[]);console.log('PASS edit progress single mark scope, sequential queue launch, bottom overlay motion and stable gallery');
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1});

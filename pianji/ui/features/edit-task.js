@@ -6,9 +6,11 @@ import { beginNavigation } from '../navigation.js';
 import {icon} from '../icons.js';
 import {reducedMotion} from '../motion.js';
 import {animateArrival} from '../feedback-motion.js';
+import {fileStatus,confirmProject,waitingControls,queuePresentation,revealCurrent} from './queue-controls.js';
 
 /** One UI controller, sharing the existing application session. */
-export function createEditTaskController({ refresh, render, closeCompare = () => {} }) {
+export function createEditTaskController({ refresh, render, inspect=()=>{}, closeCompare = () => {} }) {
+  let changing=false;
   let timer = null, polling = false, disposed = false, revision = 0, signature = '', libraryPath;
   let expanded = false, statusSignature = '', panelAnimation, lastQueueId, lastQueuePhoto;
   const supported = () => Boolean(window.pywebview?.api?.get_edit_task);
@@ -58,7 +60,7 @@ export function createEditTaskController({ refresh, render, closeCompare = () =>
     const opened=!task.open_state||task.open_state==='opened';
     guide.append(
       guideStep('prepare', 1, '原片已整理', opened?'已移到已修原片，并已在 Photoshop 中打开。':'已移到已修原片。请点“继续修图”，确认 Photoshop 成功打开。', { done: true }),
-      guideStep('edit', 2, '完成修图与工程保存', '可继续在 Photoshop 中调整；PSD、TIFF 和 XMP 会随本次任务收取。', { current: !choosing && !failed, done: choosing }),
+      guideStep('edit', 2, '保存工程', '同名 PSD、PSB 或 TIFF 自动收取。仅跟踪 RAW 旁的 XMP。', { current: !choosing && !failed, done: choosing }),
       guideStep('export', 3, '导出一张成片', exportDetail, { current: choosing || failed }),
     );
     return guide;
@@ -71,6 +73,7 @@ export function createEditTaskController({ refresh, render, closeCompare = () =>
     const next = JSON.stringify([task, state.busy, photo?.stem]);
     if (statusSignature === next) return;
     const summaryHadFocus = document.activeElement?.classList.contains('edit-task-summary');
+    const present=queuePresentation(node);
     statusSignature = next; panelAnimation?.cancel();
     node.replaceChildren();
     const queue=task.queue, total=queue?.total||1;
@@ -78,9 +81,12 @@ export function createEditTaskController({ refresh, render, closeCompare = () =>
     const isBatch=total>1;
     const queueAdvanced=Boolean(queue&&queue.id===lastQueueId&&lastQueuePhoto&&task.photo_id!==lastQueuePhoto);
     lastQueueId=queue?.id;lastQueuePhoto=task.photo_id;
-    const currentStatus=task.state==='needs_confirmation'?'待确认成片':task.state==='error'?'需要处理':task.open_state==='opening'?'等待打开':task.open_state==='pending'?'准备打开':'正在修图';
+    const controls=Boolean(queue&&window.pywebview?.api?.pause_edit_queue);
+    const project=task.state==='needs_work_confirmation';
+    const skipped=queue?.skipped_ids||[];
+    const currentStatus=task.paused?'已暂停':project?'待核对工程':task.state==='needs_confirmation'?'待确认成片':task.state==='error'?'需要处理':task.open_state==='opening'?'等待打开':task.open_state==='pending'?'准备打开':'正在修图';
     const attention=task.state==='needs_confirmation'?'待确认成片 · ':task.error?'请查看提示 · ':'';
-    const progress=isBatch?`${attention}已完成 ${done.length} / ${total} · 待修 ${waiting.length} 张`:currentStatus;
+    const progress=isBatch?`${attention}已完成 ${done.length} / ${total} · 待修 ${waiting.length} 张`+(skipped.length?' · 跳过 '+skipped.length:''):currentStatus;
     const currentName=photo?.stem||'当前照片';
     const summary=button('',()=>setExpanded(!expanded),'edit-task-summary');
     summary.setAttribute('aria-controls','edit-task-detail');
@@ -97,15 +103,24 @@ export function createEditTaskController({ refresh, render, closeCompare = () =>
     heading.setAttribute('role', 'status');
     const target = el('span', 'edit-task-target', task.error || '本次导出目录：' + task.export_dir);
     target.title = task.error || task.export_dir;
-    text.append(el('span', 'edit-task-kicker', status), heading, target, guidance(task));
+    text.append(el('span', 'edit-task-kicker', task.paused||project?currentStatus:status), heading, target);
+    if(task.paused)text.append(el('p','small muted','恢复后会检查暂停期间的导出，不会重复打开当前照片。'));
+    else if(project)text.append(el('p','small muted','工程文件名无法唯一匹配。核对后继续收取成片。'));
+    else text.append(guidance(task));
+    if(task.tracked?.length)text.append(fileStatus(task.tracked));
     const actions = el('div', 'edit-task-actions');
-    if (task.state === 'needs_confirmation') actions.append(button('选择成片', safe(chooseCandidate), 'primary'));
+    if(controls){
+      actions.append(button(task.paused?'恢复队列':'暂停队列',safe(()=>change(task,'pause_edit_queue',!task.paused)),'outline'));
+      if(!task.paused&&!task.state.startsWith('needs_'))actions.append(button('跳过当前',safe(()=>change(task,'skip_edit_photo')),'outline'));
+      if(!task.paused&&project)actions.append(button('核对工程',safe(()=>confirmProject(task,change)),'primary'));
+    }
+    if (!task.paused&&task.state === 'needs_confirmation') actions.append(button('选择成片', safe(chooseCandidate), 'primary'));
     actions.append(
       button('打开导出目录', safe(() => api('open_edit_export_folder')), 'outline'),
-      button('继续修图', safe(continueEditing), 'outline'),
+      ...(!task.paused&&!project?[button('继续修图', safe(continueEditing), 'outline')]:[]),
       button('结束任务', finish, ''),
     );
-    if(window.pywebview?.api?.choose_edit_export_directory&&photo)actions.append(button('更换导出目录',safe(async()=>{
+    if(!task.paused&&!project&&window.pywebview?.api?.choose_edit_export_directory&&photo)actions.append(button('更换导出目录',safe(async()=>{
       const result=await api('choose_edit_export_directory',photo.activity_id);if(result)await poll();
     }),'outline'));
     actions.querySelectorAll('button').forEach(b => b.disabled = state.busy);
@@ -115,12 +130,18 @@ export function createEditTaskController({ refresh, render, closeCompare = () =>
       const list=el('ol','edit-task-queue');list.setAttribute('aria-label','修图队列');
       const addRows=(ids,label,kind)=>{for(const id of ids){
         const item=el('li',`queue-${kind}`);
+        item.dataset.photo=id;
         item.append(el('span','queue-photo-name',names.get(id)||'照片不可用'),el('span','queue-photo-state',label));
         if(kind==='current')item.setAttribute('aria-current','step');
         list.append(item);
       }};
-      addRows(done,'已收取成片','done');addRows([task.photo_id],currentStatus,'current');addRows(waiting,'等待修图','waiting');
+      addRows(done,'已收取成片','done');addRows(skipped,'已跳过','skipped');addRows([task.photo_id],currentStatus,'current');addRows(waiting,'等待修图','waiting');
+      if(controls)waitingControls(list,task,change);
       panel.prepend(el('h3','edit-task-queue-heading','队列 · '+progress),list);
+    }
+    if(controls){
+      actions.classList.add('queue-toolbar');
+      panel.prepend(actions);
     }
     node.append(summary,panel);
     function setExpanded(value,animate=true){
@@ -130,18 +151,22 @@ export function createEditTaskController({ refresh, render, closeCompare = () =>
       summaryAction.textContent=value?'收起':isBatch?'查看队列':'查看详情';
       panel.inert=!value;node.classList.toggle('expanded',value);
       if(value)panel.hidden=false;
+      if(value&&animate)revealCurrent(panel);
       if(!animate||reducedMotion()){panel.hidden=!value;return}
       panelAnimation=panel.animate([start,value?{opacity:1,transform:'none'}:{opacity:0,transform:'translateY(8px) scale(.99)'}],{duration:value?260:180,easing:'cubic-bezier(.22,1,.36,1)'});
       const animation=panelAnimation;animation.finished.then(()=>{if(panelAnimation===animation)panel.hidden=!value}).catch(()=>{});
     }
     setExpanded(expanded,false);
+    present(panel,queueAdvanced);
     if(summaryHadFocus)summary.focus({preventScroll:true});
     if(queueAdvanced)animateArrival(summaryCopy,{id:'edit-queue-advanced',duration:150,y:3});
   }
   function update(task) {
+    const previous=state.editTask;
     state.editTask = task;
     const next = JSON.stringify(task);
     if (next !== signature) { signature = next; renderStatus(); }
+    if(task&&task.id===previous?.id&&task.photo_id===state.current&&JSON.stringify(task.tracked)!==JSON.stringify(previous.tracked))inspect();
     schedule();
   }
   async function restore(task) {
@@ -169,10 +194,10 @@ export function createEditTaskController({ refresh, render, closeCompare = () =>
     invalidateLibraryPreviews();
     await refresh({scroll: Math.max(0, Number(context.scroll_top) || 0)});
     renderStatus();
-    toast('成片已收取，已回到选出原片');
+    toast(task.state==='skipped'?'已跳过最后一张，队列已结束':'成片已收取，已回到选出原片');
   }
   async function poll() {
-    if (!supported() || polling || disposed) return;
+    if (!supported() || polling || disposed || changing) return;
     if (state.busy) { schedule(); return; }
     polling = true;
     const ticket = revision, library = state.settings.library, previous = state.editTask;
@@ -185,6 +210,31 @@ export function createEditTaskController({ refresh, render, closeCompare = () =>
         if(previous&&task&&previous.id!==task.id){invalidateLibraryPreviews();await refresh()}
       }
     } finally { polling = false; schedule(); }
+  }
+  async function change(task,method,...args){
+    if(changing||state.busy||!task||task.id!==state.editTask?.id)throw Error('队列已变化，请稍后重试');
+    const library=state.settings.library;
+    changing=true;revision++;clearTimeout(timer);
+    try{
+      const result=await api(method,task.id,...args);
+      if(!result||library!==state.settings.library||disposed)return;
+      if(result.state==='skipped'){await restore(result);return result}
+      update(result);
+      if(task.id!==result.id){
+        // The next task has already been committed. Its controls are live
+        // while the revision-guarded gallery refresh catches up.
+        invalidateLibraryPreviews();refresh().catch(error);
+      }else inspect();
+      return result;
+    }finally{changing=false;schedule()}
+  }
+  async function addPhotos(photos,position,task=state.editTask){
+    const known=new Set([task.photo_id,...task.queue.remaining_ids,...task.queue.completed_ids]);
+    const ids=photos.map(p=>p.id).filter(id=>!known.has(id));
+    if(!ids.length)throw Error('所选照片都在队列中或已完成');
+    const result=await change(task,'add_edit_photos',ids,position);
+    if(result)toast(position==='next'?'已排到当前照片之后':'已追加到队尾');
+    return result;
   }
   async function startPhotos(photos) {
     if (state.busy || !supported()) return;
@@ -276,7 +326,7 @@ export function createEditTaskController({ refresh, render, closeCompare = () =>
   }
   function dispose() { disposed = true; revision++; clearTimeout(timer); }
   window.addEventListener('pagehide', dispose, {once:true});
-  return {initialise, syncLibrary, startForSelection, startPhotos, inspectorTargets,
+  return {initialise, syncLibrary, startForSelection, startPhotos, inspectorTargets, addPhotos,
     startFromInspector: photo => startPhotos(inspectorTargets(photo)),
     poll, restore, renderStatus, continueEditing, finish, dispose};
 }

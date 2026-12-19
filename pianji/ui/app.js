@@ -24,7 +24,7 @@ const tasks = createTaskController({
   renderInspector: () => renderInspector(),
   beforeSourceChange: () => culling.beforeSourceChange(),
 });
-const editTasks = createEditTaskController({refresh, render: () => render(), closeCompare: () => compare.close()});
+const editTasks = createEditTaskController({refresh, render: () => render(), inspect:()=>renderInspector(), closeCompare: () => compare.close()});
 const identities = createIdentitiesController({refresh, render: () => render()});
 const allPhotos = createAllPhotosController({refresh,render:()=>render()});
 const renderInspector = createInspector({ refresh, start: tasks.start, editTasks });

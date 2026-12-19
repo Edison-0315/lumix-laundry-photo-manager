@@ -2,6 +2,7 @@ import {
   state,
   $,
   visible,
+  selected,
   current,
   assets,
   el,
@@ -17,6 +18,7 @@ import { confirmAction } from "../core/modal.js";
 import { photoIdentitiesSection } from './identities.js';
 import {feedbackChange} from '../feedback-motion.js';
 import {createExportVersions} from './export-versions.js';
+import {fileStatus} from './queue-controls.js';
 
 export function createInspector({ refresh, start, editTasks }) {
   let inspectorRevision = 0;
@@ -94,6 +96,10 @@ export function createInspector({ refresh, start, editTasks }) {
       fields.set(label, dl.lastElementChild);
     }
     const fillDetails = (details) => {
+      if(state.view==='library'&&details.tracked?.length){
+        const tracked=state.editTask?.photo_id===p.id?state.editTask.tracked:null;
+        dl.after(fileStatus(tracked||details.tracked));
+      }
       const size = (value) =>
         value == null
           ? "不可用"
@@ -170,15 +176,35 @@ export function createInspector({ refresh, start, editTasks }) {
         const repairLabel = active ? '继续修图' : count > 1 ? `按队列修图 (${count})` : p.edited ? '再次修图' : '开始修图';
         const repair = button(repairLabel, safe(() => active ? editTasks.continueEditing() : editTasks.startFromInspector(p)), 'primary wide');
         repair.disabled = state.busy || Boolean(state.editTask && !active) || p.missing;
-        box.append(el('h3', '', '修图与收取'), repair, el('p', 'small muted', '开始后归入已修原片；导出至指定目录，应用自动收取成片。'));
+        const task=state.editTask;
+        box.append(el('h3', '', '修图与收取'));
+        if(task?.queue&&window.pywebview?.api?.add_edit_photos){
+          const targets=selected().has(p.id)?visible().filter(row=>selected().has(row.id)):[p];
+          const known=new Set([task.photo_id,...task.queue.remaining_ids,...task.queue.completed_ids]);
+          const fresh=targets.filter(row=>!known.has(row.id));
+          if(active&&!task.paused)box.append(repair);
+          if(fresh.length){
+            const group=el('div','queue-insert');
+            for(const [label,position] of [['下一张修','next'],['追加到队尾','tail']]){
+              const insert=button(label,safe(()=>editTasks.addPhotos(fresh,position,task)),'outline');
+              insert.disabled=state.busy;
+              group.append(insert);
+            }
+            box.append(el('p','small muted',`可加入 ${fresh.length} 张 · 已排队的照片自动略过`),group);
+          }else{
+            const pos=task.queue.remaining_ids.indexOf(p.id);
+            const hint=active?(task.paused?'队列已暂停，可在底部恢复。':'当前正在修图'):pos>=0?`等待修图 · 第 ${pos+1} 张`:'本轮已完成';
+            box.append(el('p','small muted',hint));
+          }
+        }else box.append(repair, el('p', 'small muted', '开始后归入已修原片，导出至指定目录后自动收取。'));
         if(window.pywebview?.api?.get_edit_export_directory){
           const folder=el('p','small muted','正在读取活动导出目录…');box.append(folder);
           const showFolder=result=>{if(rev===inspectorRevision){folder.textContent=result?.path?`活动导出目录：${result.path}${result.valid===false?'（不可用，请更换）':''}`:'首次修图时选择导出目录，此活动后续自动沿用。';folder.title=result?.path||''}};
           api('get_edit_export_directory',p.activity_id).then(showFolder).catch(()=>{if(rev===inspectorRevision)folder.textContent='活动导出目录暂不可用，请重新选择。'});
           const change=button('更换活动导出目录',safe(async()=>{const result=await api('choose_edit_export_directory',p.activity_id);if(rev===inspectorRevision&&result)showFolder(result);if(result&&state.editTask)await editTasks.poll()}),'outline wide');
-          change.disabled=state.busy;box.append(change);
+          change.disabled=state.busy||Boolean(active&&(task.paused||task.state.startsWith('needs_')));box.append(change);
         }
-        if (active) box.append(button('结束本次修图', () => editTasks.finish(), 'wide'));
+        if (active) box.append(button(task.queue?.total>1?'结束修图队列':'结束本次修图', () => editTasks.finish(), 'wide'));
         box.append(button('打开原片位置', safe(() => api('open_photo_location', p.id, 'original')), 'outline wide'));
         if (p.edited) box.append(button('打开已修原片位置', safe(() => api('open_photo_location', p.id, 'edited')), 'wide'));
         if (p.primary_export_id) {

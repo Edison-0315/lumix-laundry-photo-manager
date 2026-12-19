@@ -51,7 +51,11 @@ export function setupContextMenu(actions,inspect){
       }
       add('取消选择',()=>{selected().clear();syncSelection();inspect()});
     }else{
-      if(actions.edit)add(rows.length>1?'按队列修图 ('+rows.length+')':'开始修图',()=>actions.edit(rows),state.busy||Boolean(state.editTask));
+      const task=state.editTask;
+      if(task?.queue&&actions.enqueue&&window.pywebview?.api?.add_edit_photos){
+        add('下一张修',()=>actions.enqueue(rows,'next',task),state.busy);
+        add('追加到队尾',()=>actions.enqueue(rows,'tail',task),state.busy);
+      }else if(actions.edit)add(rows.length>1?'按队列修图 ('+rows.length+')':'开始修图',()=>actions.edit(rows),state.busy||Boolean(task));
       if(actions.lookup)add('编号查找',actions.lookup,state.busy);
       add('调整人物',()=>$('#assign').click(),state.busy);
       for(const [id,label]of [['mark-edited','标为已修'],['mark-pending','恢复待修'],['mark-finished','标为成片'],['unmark-finished','取消成片']]){

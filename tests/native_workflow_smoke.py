@@ -261,10 +261,21 @@ def main():
             wait("document.querySelector('#edit-task-detail').hidden")
             result["editBar"]["collapsedAgain"] = evaluate("nativeWorkflow.box(document.querySelector('#edit-task-status'))")
             assert result["editBar"]["collapsedAgain"]["height"] <= 62
+            def queue_click(label):
+                selector = "Array.from(document.querySelectorAll('#edit-task-detail button')).find(b=>b.textContent.trim()===" + json.dumps(label) + ")"
+                wait("Boolean(" + selector + ")")
+                evaluate(selector + ".click()")
+            evaluate("nativeWorkflow.click('#edit-task-status .edit-task-summary')")
+            queue_click("暂停队列")
+            wait("workflowState.editTask?.paused===true")
             for index, ident in enumerate(ids):
                 exported = output / (bridge._lib.catalog.photo(ident)["stem"] + ".jpg")
                 Image.new("RGB", (480, 320), (44, index * 90, 120)).save(exported)
                 if index == 0:
+                    time.sleep(2.4)
+                    assert not bridge._lib.catalog.photo(ident)['primary_export_id'] and len(opened)==1
+                    queue_click("恢复队列")
+                    result['pausedExportHeld'] = True
                     wait(f"workflowState.editTask?.photo_id==={json.dumps(ids[1])} && workflowState.editTask.open_state==='opened'")
                     assert len(opened) == 2 and opened[1]["photo_id"] == ids[1]
                     late = output / (exported.stem + "_v2.jpg")
@@ -277,6 +288,20 @@ def main():
                     wait("workflowState.editTask===null")
                 assert bridge._lib.catalog.photo(ident)["primary_export_id"], "JPEG did not reach the photo's final versions"
             result["inspectorQueueCompleted"] = ids
+            wait("!workflowState.busy&&document.querySelectorAll('.photo').length>=2")
+            extras = evaluate("Array.from(document.querySelectorAll('.photo')).filter(n=>!"+json.dumps(ids)+".includes(n.dataset.id)).slice(0,2).map(n=>n.dataset.id)")
+            if len(extras)==2:
+                for ident in extras:
+                    evaluate(f"nativeWorkflow.click('.photo[data-id=\"{ident}\"]')")
+                wait("Array.from(document.querySelectorAll('#inspector button')).some(b=>b.textContent.trim()==='按队列修图 (2)')")
+                evaluate("Array.from(document.querySelectorAll('#inspector button')).find(b=>b.textContent.trim()==='按队列修图 (2)').click()")
+                wait("workflowState.editTask?.queue?.total===2&&!workflowState.busy")
+                queue_click("跳过当前")
+                wait("workflowState.editTask?.queue?.skipped_ids?.length===1")
+                queue_click("跳过当前")
+                wait("workflowState.editTask===null")
+                assert all(not bridge._lib.catalog.photo(i)['edited'] for i in extras)
+                result['untouchedSkipsRestored'] = len(extras)
             # Inject a read failure without changing any source files. All other
             # steps run through the real UI, task dispatcher and library.
             from pianji.services import imports
