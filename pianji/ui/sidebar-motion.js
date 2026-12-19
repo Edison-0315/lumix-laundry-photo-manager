@@ -5,28 +5,43 @@ let groups=[],sceneURL='',front=0;
 let detailsAnimation=null,detailsVisible,detailsBefore=null,detailsTicket=0;
 export function prepareSidebarDetails(){
   const host=$('#sidebar-details');if(!host)return;
-  const style=getComputedStyle(host);detailsBefore={height:host.getBoundingClientRect().height,opacity:Number(style.opacity),transform:style.transform};
+  if(detailsVisible===!(state.view==='library'&&state.libraryScope==='all'))return;
+  const style=getComputedStyle(host);detailsBefore=host.hidden?{opacity:0,transform:'translateY(-8px)'}:{opacity:Number(style.opacity),transform:style.transform};
 }
 export function syncSidebarDetails(){
   const host=$('#sidebar-details');if(!host)return;
   const show=!(state.view==='library'&&state.libraryScope==='all');
   if(show===detailsVisible)return;
   const initial=detailsVisible===undefined;detailsVisible=show;
-  const ticket=++detailsTicket,style=getComputedStyle(host),from=detailsBefore||{height:host.getBoundingClientRect().height,opacity:Number(style.opacity),transform:style.transform};
+  const ticket=++detailsTicket,style=getComputedStyle(host),from=detailsBefore||{opacity:Number(style.opacity),transform:style.transform};
   detailsBefore=null;detailsAnimation?.cancel();host.hidden=false;host.inert=!show;
-  host.style.height='auto';
-  const height=show?host.scrollHeight:0;
   if(initial){host.hidden=!show;return}
-  host.style.overflow='clip';
   const motion=host.animate([
-    {height:from.height+'px',opacity:from.opacity,transform:from.transform},
-    {height:height+'px',opacity:show?1:0,transform:show?'translateY(0)':'translateY(-8px)'}
+    {opacity:from.opacity,transform:from.transform},
+    {opacity:show?1:0,transform:show?'translateY(0)':'translateY(-8px)'}
   ],{duration:280,easing:'cubic-bezier(.22,.8,.22,1)',fill:'both'});
   detailsAnimation=motion;
   motion.finished.then(()=>{
     if(ticket!==detailsTicket)return;
-    host.hidden=!show;host.style.removeProperty('height');host.style.removeProperty('overflow');motion.cancel();detailsAnimation=null;
+    host.hidden=!show;motion.cancel();detailsAnimation=null;
   },()=>{});
+}
+// The primary highlight runs on the browser's animation timeline. Repainting
+// thumbnails or a delayed JS frame must not stretch the highlight's travel.
+function topHighlight(lens){
+  let target, animation;
+  const transform=({x,y})=>`translate3d(${x}px,${y}px,0)`;
+  function stop(){animation?.cancel();animation=null}
+  function jump(next){stop();target=next;lens.style.transform=transform(next)}
+  function to(next){
+    if(next.x===target?.x&&next.y===target?.y)return;
+    const from=getComputedStyle(lens).transform;
+    jump(next);
+    animation=lens.animate([{transform:from},{transform:transform(next)}],{
+      duration:320,easing:getComputedStyle(document.documentElement).getPropertyValue('--ease-fluid').trim(),
+    });
+  }
+  return {stop,jump,to};
 }
 export function setupSidebar(){
   attachGlass($('.sidebar'),{radius:22,strength:12,blur:20});
@@ -35,7 +50,7 @@ export function setupSidebar(){
 export function registerSidebarGroup(host){
     if(!host||groups.some(group=>group.host===host))return;
     const lens=document.createElement('div');lens.className='sidebar-selection';lens.setAttribute('aria-hidden','true');host.prepend(lens);
-    const motion=spring({x:0,y:0},value=>lens.style.transform=`translate3d(${value.x}px,${value.y}px,0)`);
+    const motion=host.matches('.sidebar nav')?topHighlight(lens):spring({x:0,y:0},value=>lens.style.transform=`translate3d(${value.x}px,${value.y}px,0)`);
     const group={host,lens,motion,seen:false,width:0,height:0};groups.push(group);
     new ResizeObserver(()=>{
       const width=host.clientWidth,height=host.clientHeight;

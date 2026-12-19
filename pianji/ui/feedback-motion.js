@@ -3,6 +3,13 @@ import {reducedMotion} from './motion.js';
 // Presentation lifetime only. Business state and selection stay in store.js.
 const presentations=new WeakMap();
 const visibility=new WeakMap();
+export function animateArrival(node,{id,duration=140,opacity=.72,y=0}={}){
+  if(reducedMotion())return;
+  const frames=y?[{opacity,transform:`translateY(${y}px)`},{opacity:1,transform:'none'}]:[{opacity},{opacity:1}];
+  const animation=node.animate(frames,{duration,easing:getComputedStyle(document.documentElement).getPropertyValue('--ease-fluid').trim()});
+  animation.id=id||'';
+  return animation;
+}
 export function observeFeedbackCards(grid){
   visibility.get(grid)?.disconnect();
   const observer=new IntersectionObserver(entries=>{

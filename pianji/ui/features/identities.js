@@ -20,6 +20,18 @@ function select(label, rows, value='') {
 /** One shared identity scope; null activity means all activities only in this scope. */
 export function createIdentitiesController({refresh,render}) {
   let revision=0;
+  let coverObserver, coverEpoch=0, activeCovers=0, coverQueue=[];
+  function pumpCovers(){
+    while(activeCovers<2&&coverQueue.length){
+      const {art,photo,epoch}=coverQueue.shift();
+      if(epoch!==coverEpoch||!art.isConnected)continue;
+      activeCovers++;
+      preview(photo,'thumb').then(result=>{
+        if(epoch!==coverEpoch||!art.isConnected||!result.url)return;
+        const image=el('img');image.alt='';image.decoding='async';image.src=result.url;art.replaceChildren(image);
+      }).catch(()=>{}).finally(()=>{activeCovers--;pumpCovers()});
+    }
+  }
   function revealActive() {
     if(state.view!=='library'||!state.identityId)return;
     const active=$('#identities .active'),nav=active?.closest('.sidebar-navigation');
@@ -156,22 +168,33 @@ export function createIdentitiesController({refresh,render}) {
     filter.onchange=safe(async()=>{beginNavigation();remember();resetLibrarySelection();state.activity=filter.value||null;await refresh()});
   }
   function renderNavigation() {
-    mount();const show=supported()&&state.settings.library_available&&state.view==='library';$('#identities-section').hidden=!show;
+    mount();const show=supported()&&state.settings.library_available&&state.view==='library'&&state.libraryScope!=='all';$('#identities-section').hidden=!show;
+    const scope=$('#identity-scope');scope.hidden=!show||!state.identityId;
+    coverObserver?.disconnect();coverQueue=[];const epoch=++coverEpoch;
+    if(!show)return;
     $('#people-identities').classList.toggle('active',state.libraryScope==='identities');
     const list=$('#identities');list.replaceChildren();
+    const covers=new Map(),photos=new Map(state.photos.map(photo=>[photo.id,photo]));
+    coverObserver=new IntersectionObserver((entries,observer)=>{
+      if(epoch!==coverEpoch)return;
+      for(const {target,isIntersecting} of entries){
+        if(!isIntersecting)continue;
+        observer.unobserve(target);coverQueue.push({art:target,photo:covers.get(target),epoch});covers.delete(target);
+      }
+      pumpCovers();
+    },{root:list.closest('.sidebar-navigation')});
     for(const identity of state.identities){
       const active=state.libraryScope!=='all'&&state.identityId===identity.id;
       const node=button('',safe(()=>openIdentity(identity.id)),'side-item'+(active?' active':''));node.dataset.identity=identity.id;
-      const cover=state.photos.find(p=>p.id===identity.cover_photo_id),art=el('span','identity-avatar');art.append(icon('person'));
+      const cover=photos.get(identity.cover_photo_id),art=el('span','identity-avatar');art.append(icon('person'));
       node.append(art,el('span','side-label',identity.name),el('span','count',String(identity.count)));node.title=identity.name;
       node.setAttribute('aria-current',active?'page':'false');list.append(node);
-      if(cover){const library=state.settings.library;preview(cover,'thumb').then(result=>{if(node.isConnected&&library===state.settings.library&&result.url){const image=el('img');image.alt='';image.src=result.url;art.replaceChildren(image)}}).catch(()=>{})}
+      if(cover){covers.set(art,cover);coverObserver.observe(art)}
     }
     if(state.identitiesLoading)list.append(el('p','small muted','正在读取人物…'));
     else if(state.identitiesError)list.append(el('p','small warning',state.identitiesError),button('重试',safe(refresh),'outline'));
     else if(!state.identities.length)list.append(el('p','small muted','关联活动人物或为合照添加身份，可在这里跨活动浏览。'));
     $('#new-identity').disabled=state.busy;$('#manage-identities').disabled=state.busy;
-    const scope=$('#identity-scope');scope.hidden=!show||!state.identityId||state.libraryScope==='all';
     if(state.libraryScope==='identities')$('#library-breadcrumbs').replaceChildren(el('span','','跨活动人物'),el('span','small muted','/ 人物文件夹'));
     if(!scope.hidden){
       const filter=$('#identity-activity-filter');filter.replaceChildren();

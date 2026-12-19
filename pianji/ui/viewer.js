@@ -3,6 +3,7 @@ import {preview} from './previews.js';
 import {api} from './api.js';
 import {spring,reducedMotion} from './motion.js';
 import {spatialMotion} from './chrome-motion.js';
+import {animateArrival} from './feedback-motion.js';
 
 let sequence=[],index=0,token=0,ready=false,pan=null,returnFocus=null,selectionChanged=false;
 let hooks={selection:()=>{},closed:()=>{}},motion;
@@ -101,7 +102,7 @@ export function fitViewer(animate=false){
   cancelOriginal();stopPan();const next={scale:fitScale(),x:0,y:0};
   if(animate)motion.to(next);else motion.jump(next);
 }
-async function loadPhoto(){
+async function loadPhoto({switching=false}={}){
   const photo=active();if(!photo)return;
   cancelOriginal();stopPan();motion.stop();$('#viewer-image').getAnimations().forEach(animation=>animation.cancel());ready=false;const request=++token;
   readContext={view:state.view,scanId:state.scanId,library:state.settings.library,revision:state.navigationRevision,export:(forcedExport||state.stage==='exports')&&state.view==='library'};
@@ -122,7 +123,7 @@ async function loadPhoto(){
     fitViewer();
     if(entryRect&&spatialMotion()){
       const target=motion.value;motion.jump(transformAt(entryRect));motion.to(target);
-    }
+    }else if(switching)animateArrival(image,{id:'viewer-photo-change',duration:125,opacity:.75});
     entryRect=null;setLoading(false);syncControls();
   }catch(error){if(valid()){ready=false;setLoading(false,error.message||'无法预览这张照片');syncControls()}}
 }
@@ -144,6 +145,7 @@ export function setupViewer(callbacks){
   motion=spring({scale:1,x:0,y:0},paint);
   $('#viewer-actual').title='按需读取真实原始像素';
   $('.viewer-hint span').textContent='滚轮缩放 · 拖动平移 · 双击适应窗口 / 原始像素';
+  $('.viewer-hint span:last-child').textContent='← / → 切换照片 · 上方按钮选片与关闭';
   function zoom(factor,clientX,clientY){
     if(!ready)return;cancelOriginal();stopPan();const r=canvas.getBoundingClientRect(),value=motion.value;
     const pixelUnit=originalPixels?$('#viewer-image').naturalWidth/imageWidth:1;
@@ -160,7 +162,13 @@ export function setupViewer(callbacks){
     next.x=clamp(next.x,-limitX,limitX);next.y=clamp(next.y,-limitY,limitY);
     motion.to(next);
   }
-  function step(delta){if(sequence[index+delta]){entryRect=null;index+=delta;loadPhoto()}}
+  function step(delta){if(sequence[index+delta]){entryRect=null;index+=delta;loadPhoto({switching:true})}}
+  dialog.addEventListener('keydown',event=>{
+    if(!dialog.open||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.defaultPrevented)return;
+    if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;
+    if(event.target.closest('input,select,textarea,[contenteditable]'))return;
+    event.preventDefault();step(event.key==='ArrowLeft'?-1:1);
+  });
   function toggle(){const photo=active();if(!photo)return;const set=selected();set.has(photo.id)?set.delete(photo.id):set.add(photo.id);state.anchor[state.view]=photo.id;selectionChanged=true;hooks.selection();syncControls()}
   $('#viewer-select').onclick=toggle;$('#viewer-retry').onclick=()=>retryPixels?actualViewer(retryPixels):loadPhoto();
   $('#viewer-in').onclick=()=>zoom(1.25);$('#viewer-out').onclick=()=>zoom(.8);$('#viewer-fit').onclick=()=>fitViewer();

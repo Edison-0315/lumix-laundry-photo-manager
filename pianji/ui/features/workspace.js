@@ -71,6 +71,7 @@ export function setupWorkspace({
       Promise.resolve()
         .then(() => fn(...args))
         .catch(error);
+  let lastTopView;
   function render() {
     prepareSidebarDetails();
     stopWorkspaceTransition();
@@ -146,7 +147,10 @@ export function setupWorkspace({
     $("#compare-selected").onclick = () => compare.open(visible().filter(p=>selected().has(p.id)),{scanId:state.view==='sd'?state.scanId:null,initialId:state.current});
     if (!visible().some((p) => p.id === state.current))
       state.current = visible().find((p) => selected().has(p.id))?.id || null;
-    renderGallery();
+    const topView = isSD ? 'source' : state.libraryScope === 'all' ? 'all' : 'library';
+    const frameBatched = topView !== lastTopView;
+    lastTopView = topView;
+    renderGallery({frameBatched});
     renderInspector();
     editTasks.renderStatus();
     decorateControls();

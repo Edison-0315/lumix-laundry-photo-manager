@@ -5,11 +5,12 @@ import { invalidateLibraryPreviews } from '../previews.js';
 import { beginNavigation } from '../navigation.js';
 import {icon} from '../icons.js';
 import {reducedMotion} from '../motion.js';
+import {animateArrival} from '../feedback-motion.js';
 
 /** One UI controller, sharing the existing application session. */
 export function createEditTaskController({ refresh, render, closeCompare = () => {} }) {
   let timer = null, polling = false, disposed = false, revision = 0, signature = '', libraryPath;
-  let expanded = false, statusSignature = '', panelAnimation;
+  let expanded = false, statusSignature = '', panelAnimation, lastQueueId, lastQueuePhoto;
   const supported = () => Boolean(window.pywebview?.api?.get_edit_task);
   const safe = fn => () => Promise.resolve().then(fn).catch(error);
   const captureContext = () => ({
@@ -64,18 +65,28 @@ export function createEditTaskController({ refresh, render, closeCompare = () =>
   function renderStatus() {
     const node = strip(), task = state.editTask;
     node.hidden = !task;
-    if (!task) { panelAnimation?.cancel(); node.replaceChildren(); statusSignature=''; expanded=false; return; }
+    if (!task) { panelAnimation?.cancel(); node.replaceChildren(); statusSignature=''; expanded=false; lastQueueId=lastQueuePhoto=null; return; }
     const photo = state.photos.find(p => p.id === task.photo_id);
     const next = JSON.stringify([task, state.busy, photo?.stem]);
     if (statusSignature === next) return;
+    const summaryHadFocus = document.activeElement?.classList.contains('edit-task-summary');
     statusSignature = next; panelAnimation?.cancel();
     node.replaceChildren();
-    const total=task.queue?.total||1, completed=task.queue?.completed_ids?.length||0;
+    const queue=task.queue, total=queue?.total||1;
+    const done=queue?.completed_ids||[], waiting=queue?.remaining_ids||[];
+    const isBatch=total>1;
+    const queueAdvanced=Boolean(queue&&queue.id===lastQueueId&&lastQueuePhoto&&task.photo_id!==lastQueuePhoto);
+    lastQueueId=queue?.id;lastQueuePhoto=task.photo_id;
+    const currentStatus=task.state==='needs_confirmation'?'待确认成片':task.state==='error'?'需要处理':task.open_state==='opening'?'等待打开':task.open_state==='pending'?'准备打开':'正在修图';
+    const progress=isBatch?`已完成 ${done.length} / ${total} · 待修 ${waiting.length} 张`:currentStatus;
+    const currentName=photo?.stem||'当前照片';
     const summary=button('',()=>setExpanded(!expanded),'edit-task-summary');
     summary.setAttribute('aria-controls','edit-task-detail');
     const summaryCopy=el('span','edit-task-summary-copy');
-    summaryCopy.append(el('strong','',photo?.stem||'当前照片'),el('span','small muted',`${Math.min(completed+1,total)} / ${total} · ${task.state==='needs_confirmation'?'请选择成片':task.state==='error'?'需要处理':task.open_state==='opening'?'打开状态待确认':'正在修图'}`));
-    summary.append(icon('edit'),summaryCopy,icon('chevron'));
+    const currentLabel=el('strong','',currentStatus+' · '+currentName);currentLabel.title=currentName;
+    summaryCopy.append(currentLabel,el('span','small muted',progress));
+    const summaryAction=el('span','edit-task-summary-action','');
+    summary.append(icon('edit'),summaryCopy,summaryAction,icon('chevron'));
     const panel=el('div','edit-task-detail');panel.id='edit-task-detail';
     const text = el('div', 'edit-task-copy');
     const status = {watching:'第 2 步：正在修图',needs_confirmation:'第 3 步：请选择成片',error:'需要检查导出目录'}[task.state] || '第 2 步：正在修图';
@@ -97,17 +108,24 @@ export function createEditTaskController({ refresh, render, closeCompare = () =>
     }),'outline'));
     actions.querySelectorAll('button').forEach(b => b.disabled = state.busy);
     panel.append(text, actions);
-    const remaining=task.queue?.remaining_ids||[];
-    if(remaining.length){
-      const list=el('ol','edit-task-queue');list.setAttribute('aria-label','等待修图');
-      for(const id of remaining)list.append(el('li','',state.photos.find(p=>p.id===id)?.stem||'照片不可用'));
-      panel.append(el('h3','','接下来'),list);
+    if(isBatch){
+      const names=new Map(state.photos.map(p=>[p.id,p.stem]));
+      const list=el('ol','edit-task-queue');list.setAttribute('aria-label','修图队列');
+      const addRows=(ids,label,kind)=>{for(const id of ids){
+        const item=el('li',`queue-${kind}`);
+        item.append(el('span','queue-photo-name',names.get(id)||'照片不可用'),el('span','queue-photo-state',label));
+        if(kind==='current')item.setAttribute('aria-current','step');
+        list.append(item);
+      }};
+      addRows(done,'已收取成片','done');addRows([task.photo_id],currentStatus,'current');addRows(waiting,'等待修图','waiting');
+      panel.prepend(el('h3','edit-task-queue-heading','队列 · '+progress),list);
     }
     node.append(summary,panel);
     function setExpanded(value,animate=true){
       const style=getComputedStyle(panel),start=panel.hidden?{opacity:0,transform:'translateY(12px) scale(.985)'}:{opacity:+style.opacity,transform:style.transform};
       expanded=value;panelAnimation?.cancel();summary.setAttribute('aria-expanded',String(value));
-      summary.setAttribute('aria-label',(value?'收起修图详情':'展开修图详情')+' · '+(photo?.stem||'当前照片'));
+      summary.setAttribute('aria-label',(value?'收起修图详情':'展开修图详情')+' · '+currentName+(isBatch?' · '+progress:''));
+      summaryAction.textContent=value?'收起':isBatch?'查看队列':'查看详情';
       panel.inert=!value;node.classList.toggle('expanded',value);
       if(value)panel.hidden=false;
       if(!animate||reducedMotion()){panel.hidden=!value;return}
@@ -115,6 +133,8 @@ export function createEditTaskController({ refresh, render, closeCompare = () =>
       const animation=panelAnimation;animation.finished.then(()=>{if(panelAnimation===animation)panel.hidden=!value}).catch(()=>{});
     }
     setExpanded(expanded,false);
+    if(summaryHadFocus)summary.focus({preventScroll:true});
+    if(queueAdvanced)animateArrival(summaryCopy,{id:'edit-queue-advanced',duration:150,y:3});
   }
   function update(task) {
     state.editTask = task;
@@ -174,6 +194,7 @@ export function createEditTaskController({ refresh, render, closeCompare = () =>
       const task = photos.length>1 ? await api('start_edit_queue',photos.map(p=>p.id),context) : await api('start_edit_task', photos[0].id, context);
       if (!task) return;
       state.editTask = task;
+      if(task.queue?.total>1)expanded=true;
       photos.forEach(photo=>state.selected.library.delete(photo.id)); state.current = null;
       invalidateLibraryPreviews();
       await refresh();

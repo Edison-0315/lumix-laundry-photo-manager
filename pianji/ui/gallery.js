@@ -4,12 +4,12 @@ import {api} from './api.js';
 import {icon,decorateButton} from './icons.js';
 import {preview} from './previews.js';
 import {openViewer,setupViewer as attachViewer,fitViewer} from './viewer.js';
-import {feedbackChange,observeFeedbackCards} from './feedback-motion.js';
+import {animateArrival,feedbackChange,observeFeedbackCards} from './feedback-motion.js';
 import {hasParent} from './navigation.js';
 import {appendGalleryBatches} from './gallery-batches.js';
 export {setThumbnailSize} from './thumbnail-size.js';
 export {openViewer,fitViewer};
-let inspectorHook=()=>{},folderHook=()=>{},observer,queue=[],active=0,revision=0,cards=new Map(),drawn=new Set(),beforeClick=null,filterTimer;
+let inspectorHook=()=>{},folderHook=()=>{},observer,queue=[],active=0,previewFrame=0,revision=0,cards=new Map(),drawn=new Set(),beforeClick=null,filterTimer;
 let culling={},restoringScroll=null;
 export function restoreGalleryScroll(top){
   const grid=$('#gallery');
@@ -63,7 +63,12 @@ export function selectPhoto(id,event={}){
 }
 export function doubleClickPhoto(id){clearTimeout(filterTimer);if(beforeClick?.id===id&&beforeClick.view===state.view){selected().clear();beforeClick.selected.forEach(value=>selected().add(value));syncSelection()}beforeClick=null;if(state.onlySelected)renderGallery();openViewer(id)}
 export function updatePhotoThumbnail(id,url){const picture=cards.get(id)?.querySelector('.picture');if(!picture||picture.querySelector('img')?.src===url)return;const im=el('img');im.src=url;im.alt=cards.get(id).querySelector('.name').textContent;im.draggable=false;picture.replaceChildren(im)}
-async function pump(){
+function schedulePreviews(){
+  if(previewFrame||active>=2||!queue.length)return;
+  // Even a sequence of native cache hits gives the browser a paint between reads.
+  previewFrame=requestAnimationFrame(()=>{previewFrame=0;pump()});
+}
+function pump(){
   while(active<2&&queue.length){
     const {node,p,rev,view,scanId,exported}=queue.shift();
     if(!node.isConnected||rev!==revision)continue;
@@ -71,14 +76,19 @@ async function pump(){
     preview(p,exported?'export-thumb':'thumb',view==='sd'?scanId:null).then(result=>{
       if(!node.isConnected||rev!==revision)return;
       node.replaceChildren();
-      if(result.url){const im=el('img');im.src=result.url;im.alt=p.stem;im.draggable=false;node.append(im)}
+      if(result.url){const im=el('img');im.decoding='async';im.src=result.url;im.alt=p.stem;im.draggable=false;node.append(im)}
       else node.append(el('span','placeholder','无法预览'));
-    }).catch(()=>{if(node.isConnected&&rev===revision)node.replaceChildren(el('span','placeholder','无法预览'))}).finally(()=>{active--;pump()});
+    }).catch(()=>{if(node.isConnected&&rev===revision)node.replaceChildren(el('span','placeholder','无法预览'))}).finally(()=>{active--;schedulePreviews()});
   }
 }
-export function renderGallery(){
+let shownScan=null,scanArrival;
+export function renderGallery({frameBatched=false}={}){
+  scanArrival?.cancel();
   clearTimeout(filterTimer);beforeClick=null;restoringScroll?.cancel();revision++;queue=[];observer?.disconnect();cards=new Map();drawn=new Set();
   const grid=$('#gallery'),rows=libraryFolderMode()?[]:visible(),rev=revision;grid.replaceChildren();
+  const scan=state.view==='sd'&&state.scanId;
+  const freshScan=scan&&scan!==shownScan;
+  if(scan)shownScan=scan;
   if(!rows.some(p=>p.id===state.current)){const next=rows.find(p=>selected().has(p.id))?.id||null;if(next!==state.current){state.current=next;queueMicrotask(inspectorHook)}}
   grid.style.setProperty('--thumb-size',state.thumbSize+'px');
   $('#photo-count').textContent=`${rows.length} 张照片`;
@@ -129,20 +139,26 @@ export function renderGallery(){
     const checked=selected().has(p.id);card.classList.toggle('checked',checked);card.setAttribute('aria-selected',String(checked));pick.setAttribute('aria-pressed',String(checked));if(checked)drawn.add(p.id);cards.set(p.id,card);
     yield card;
   }}
-  observer=new IntersectionObserver(entries=>{
-    for(const entry of entries)if(entry.isIntersecting){observer.unobserve(entry.target);queue.push({node:entry.target,p:targets.get(entry.target),rev,view:state.view,scanId:state.scanId,exported:state.view==='library'&&state.stage==='exports'})}
-    const bounds=grid.getBoundingClientRect();queue=queue.filter(item=>item.rev===revision&&item.node.isConnected).sort((a,b)=>Math.abs(a.node.getBoundingClientRect().top-bounds.top)-Math.abs(b.node.getBoundingClientRect().top-bounds.top));pump();
+  observer=new IntersectionObserver((entries,owner)=>{
+    if(rev!==revision)return;
+    for(const entry of entries)if(entry.isIntersecting){
+      owner.unobserve(entry.target);
+      const distance=Math.abs(entry.boundingClientRect.top-(entry.rootBounds?.top??0)-200);
+      queue.push({node:entry.target,p:targets.get(entry.target),rev,view:state.view,scanId:state.scanId,exported:state.view==='library'&&state.stage==='exports',distance});
+    }
+    queue=queue.filter(item=>item.rev===revision&&item.node.isConnected).sort((a,b)=>a.distance-b.distance);schedulePreviews();
   },{root:grid,rootMargin:'200px'});
   for(const target of targets.keys())observer.observe(target);
   const markVisible=observeFeedbackCards(grid);
   grid.setAttribute('aria-busy','true');
-  appendGalleryBatches(photoNodes(),{total:photoRows.length,isCurrent:()=>rev===revision,append:nodes=>{
+  appendGalleryBatches(photoNodes(),{total:photoRows.length,frameBatched:frameBatched||Boolean(freshScan),isCurrent:()=>rev===revision,append:nodes=>{
     const fragment=document.createDocumentFragment();for(const node of nodes)fragment.append(node);grid.append(fragment);
     for(const node of nodes){markVisible(node);observer.observe(node.querySelector('.picture'))}
     if(restoringScroll?.revision===rev)grid.scrollTop=restoringScroll.top;
   },done:()=>{grid.removeAttribute('aria-busy');restoringScroll?.cancel();grid.dispatchEvent(new Event('galleryready'))}});
   syncSelection();
   feedbackChange(grid,JSON.stringify([state.activity,state.person,state.identityId,state.stage,state.date,state.format,state.onlySelected,state.ratingFilter,state.stackId,state.stackMode]),{scope:JSON.stringify([state.view,state.libraryScope,state.libraryScope==='all'?null:state.identityId,state.browse])});
+  if(freshScan&&(rows.length||folders.length))scanArrival=animateArrival(grid,{id:'source-scan-ready',duration:165,opacity:.72});
 }
 export function setupViewer(options={}){
   attachViewer({...options,selection:()=>{syncSelection();inspectorHook()},closed:changed=>{if(changed&&state.onlySelected||state.ratingFilter!=='all')renderGallery();syncSelection();inspectorHook()}});
